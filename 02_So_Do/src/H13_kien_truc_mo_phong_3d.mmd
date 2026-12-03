@@ -1,0 +1,14 @@
+flowchart TB
+  subgraph PAGE["Trang mô phỏng 3D – 1 file index.html (mở từ Node-RED /sim3d, broker :8083 hoặc file)"]
+    direction LR
+    UI["app.js<br/>bảng điều khiển · chọn thùng<br/>nhật ký MQTT"]
+    SC["scene.js (Three.js r160)<br/>thùng · nắp · mức rác · LED<br/>vùng cảm biến · người dùng"]
+    SIM["bin_sim.js<br/>logic thùng = firmware<br/>nắp 3 s · đo khi nắp đóng · 90/80%"]
+    NET["network.js<br/>BinNode ×3 (LWT riêng)<br/>Observer (digital twin)"]
+    MQ["mqtt_ws_client.js<br/>MQTT 3.1.1 qua WebSocket<br/>tự viết, không thư viện"]
+    UI --> SIM
+    UI --> SC
+    SIM --> NET --> MQ
+  end
+  MQ <-- "wss :8884 (HiveMQ) / ws :8083 (cục bộ)" --> BR[("MQTT Broker")]
+  BR <--> NR["Node-RED + Dashboard"]

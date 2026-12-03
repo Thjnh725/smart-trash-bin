@@ -1,0 +1,9 @@
+stateDiagram-v2
+  [*] --> Dong
+  Dong: Nắp ĐÓNG (0°)<br/>được đo mức rác sau 1 s
+  Mo: Nắp MỞ (90°)<br/>không đo mức rác
+  Dong --> Mo: Có tay (≤ 20 cm, 2 lần liên tiếp)
+  Mo --> Mo: Vẫn còn tay → làm mới mốc thời gian
+  Mo --> Dong: Không có tay liên tục ≥ 3 s
+  Dong --> Mo: Lệnh open_lid từ Dashboard (giữ 10 s)
+  Mo --> Dong: Lệnh close_lid (chỉ khi KHÔNG có tay)

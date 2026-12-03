@@ -1,0 +1,23 @@
+sequenceDiagram
+  autonumber
+  actor SV as Sinh viên demo
+  participant UI as Mô phỏng 3D (giao diện)
+  participant S as BinSim BIN001 (logic giống firmware)
+  participant C as MQTT client BIN001
+  participant B as MQTT Broker
+  participant NR as Node-RED
+  participant D as Dashboard
+  SV->>UI: Bấm "Add Trash (+10%)"
+  UI->>UI: Người 3D đi vào vùng cảm biến
+  UI->>S: setHand(true)
+  S->>S: Mở nắp
+  S->>C: telemetry lid_status = open
+  C->>B: smartbin/BIN001/telemetry
+  UI->>S: Túi rác rơi vào thùng → rác thực +10%
+  UI->>S: Người rời đi → setHand(false)
+  Note over S: Hết người 3 s → đóng nắp, nắp yên 1 s → đo mức rác
+  S->>S: distance_cm → fill_level, ≥ 90% → warning (tắt khi < 80%)
+  S->>C: telemetry fill_level, warning
+  C->>B: publish (retained)
+  B->>NR: smartbin/+/telemetry
+  NR->>D: Cập nhật mức đầy, KPI, "Cần thu gom", toast

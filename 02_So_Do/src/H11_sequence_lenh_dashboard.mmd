@@ -1,0 +1,19 @@
+sequenceDiagram
+  autonumber
+  actor Q as Lao công
+  participant D as Dashboard /ui
+  participant NR as Node-RED (f_command)
+  participant B as MQTT Broker
+  participant T as Thùng BIN003 (3D hoặc ESP32)
+  Q->>D: Chọn BIN003, bấm "Mở nắp (10 s)"
+  D->>NR: msg.payload = "open_lid"
+  NR->>NR: Tạo req_id, lưu pendingCmds
+  NR->>B: smartbin/BIN003/cmd {"cmd":"open_lid","req_id":"c…"} (QoS 1, không retained)
+  B->>T: chuyển tới đúng thùng (chỉ BIN003 subscribe topic này)
+  T->>T: Mở nắp, giữ 10 s
+  T->>B: smartbin/BIN003/response {"ok":true,"detail":"nap mo 10 s"}
+  T->>B: smartbin/BIN003/telemetry {"lid_status":"open"}
+  B->>NR: response + telemetry
+  NR->>NR: Ghép req_id → độ trễ (ms)
+  NR->>D: Bảng "Phản hồi lệnh" + toast ✅, cột Nắp = "Mở"
+  Note over T,NR: Chống vòng lặp: thùng không subscribe telemetry, Node-RED không publish telemetry

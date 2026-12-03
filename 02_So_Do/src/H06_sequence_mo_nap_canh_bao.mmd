@@ -1,0 +1,25 @@
+sequenceDiagram
+  autonumber
+  actor U as Người dùng
+  participant HS as HC-SR04 (tay)
+  participant E as ESP32
+  participant SV as Servo
+  participant LS as HC-SR04 (mức rác)
+  participant B as HiveMQ Cloud
+  participant D as Node-RED Dashboard
+  actor Q as Lao công
+  U->>HS: Đưa tay ≤ 20 cm
+  HS-->>E: 2 lần đo liên tiếp ≤ 20 cm
+  E->>SV: write(90°) – mở nắp
+  E->>B: telemetry {lid_status:"open"}
+  B->>D: chuyển tiếp
+  U->>U: Bỏ rác, rút tay
+  Note over E: Hết tay liên tục 3 s
+  E->>SV: write(0°) – đóng nắp
+  Note over E,LS: Chờ nắp ổn định 1 s rồi đo mỗi 1 s
+  LS-->>E: d = 7,8 cm (trung vị 5 mẫu)
+  E->>E: fill = 92% ≥ 90% → warning = true
+  E->>E: LED nháy, buzzer bíp
+  E->>B: telemetry {fill_level:92, warning:true}
+  B->>D: chuyển tiếp
+  D->>Q: Thông báo "BIN001 đã đầy – cần thu gom"

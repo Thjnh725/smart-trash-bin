@@ -1,0 +1,19 @@
+sequenceDiagram
+  autonumber
+  participant E as ESP32 BIN001
+  participant B as HiveMQ Cloud
+  participant D as Node-RED Dashboard
+  E->>B: CONNECT (user/pass, TLS)<br/>Will = availability "offline", retained
+  B-->>E: CONNACK
+  E->>B: availability = "online" (retained)
+  loop mỗi 10 s
+    E->>B: telemetry (heartbeat)
+    B->>D: telemetry → cập nhật last_seen
+  end
+  Note over E: Mất điện / mất Wi-Fi
+  Note over B: Không nhận gói nào trong ~1,5 × keepalive (15 s)
+  B->>D: availability = "offline" (Last Will)
+  D->>D: Trạng thái "Mất kết nối (LWT)"
+  Note over D: Dự phòng: quá 30 s không có dữ liệu<br/>cũng đánh dấu mất kết nối
+  E->>B: Kết nối lại → availability = "online"
+  B->>D: online → "Đã kết nối lại"

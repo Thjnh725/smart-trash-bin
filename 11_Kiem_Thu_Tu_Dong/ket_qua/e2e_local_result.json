@@ -1,0 +1,241 @@
+{
+  "run_at": "2026-10-31T05:00:28.606Z",
+  "duration_s": 38,
+  "results": [
+    {
+      "id": "E2E-01",
+      "name": "3 thùng 3D kết nối broker",
+      "ok": true,
+      "actual": "3/3 thùng đã kết nối"
+    },
+    {
+      "id": "E2E-02",
+      "name": "Node-RED nhận đủ 3 thùng, nguồn = Mô phỏng 3D",
+      "ok": true,
+      "actual": "BIN003:70%:sim3d BIN002:45%:sim3d BIN001:20%:sim3d"
+    },
+    {
+      "id": "E2E-03",
+      "name": "Mức đầy ban đầu khớp mô phỏng (20/45/70%)",
+      "ok": true,
+      "actual": "20/45/70"
+    },
+    {
+      "id": "E2E-04",
+      "name": "Approach Bin -> Dashboard hiển thị nắp BIN001 \"Mở\"",
+      "ok": true,
+      "actual": "sau 1548 ms (gồm 1,4 s người đi tới)"
+    },
+    {
+      "id": "E2E-05",
+      "name": "Người rời đi 3 s -> nắp đóng, Dashboard cập nhật",
+      "ok": true,
+      "actual": "đóng sau 8374 ms kể từ khi bấm"
+    },
+    {
+      "id": "E2E-06",
+      "name": "Add Trash -> BIN001 20% -> 30% trên Dashboard",
+      "ok": true,
+      "actual": "30%"
+    },
+    {
+      "id": "E2E-07",
+      "name": "Simulate Full -> BIN002 \"Đầy – cần thu gom\", warning = true",
+      "ok": true,
+      "actual": "95% Đầy – cần thu gom"
+    },
+    {
+      "id": "E2E-08",
+      "name": "Dashboard: KPI Cần thu gom = 1, danh sách có BIN002",
+      "ok": true,
+      "actual": "collect=1"
+    },
+    {
+      "id": "E2E-09",
+      "name": "Thông báo (toast) \"đã đầy\"",
+      "ok": true,
+      "actual": "⚠️ BIN002 đã đầy 95% – cần thu gom"
+    },
+    {
+      "id": "E2E-10",
+      "name": "Reset Bin -> BIN002 0%, \"Bình thường\", toast \"đã được thu gom\"",
+      "ok": true,
+      "actual": "0%"
+    },
+    {
+      "id": "E2E-11",
+      "name": "Dashboard gửi open_lid -> nắp BIN003 trong 3D mở",
+      "ok": true,
+      "actual": "3D lidOpen=true, Dashboard=Mở"
+    },
+    {
+      "id": "E2E-12",
+      "name": "Thùng 3D trả response OK, Node-RED tính độ trễ",
+      "ok": true,
+      "actual": "open_lid ok=true 2 ms"
+    },
+    {
+      "id": "E2E-13",
+      "name": "close_lid khi còn người -> từ chối, nắp vẫn mở",
+      "ok": true,
+      "actual": "co nguoi truoc cam bien - khong dong"
+    },
+    {
+      "id": "E2E-14",
+      "name": "Ping tất cả -> 3 thùng 3D trả lời \"pong\"",
+      "ok": true,
+      "actual": "3 phản hồi, trễ 39ms, 38ms, 37ms"
+    },
+    {
+      "id": "E2E-15",
+      "name": "Simulate Offline -> broker phát Last Will -> Dashboard \"Mất kết nối (LWT)\"",
+      "ok": true,
+      "actual": "Mất kết nối (LWT)"
+    },
+    {
+      "id": "E2E-16",
+      "name": "Toast \"mất kết nối\"",
+      "ok": true,
+      "actual": ""
+    },
+    {
+      "id": "E2E-17",
+      "name": "Reconnect -> Dashboard \"đã kết nối lại\"",
+      "ok": true,
+      "actual": "Bình thường"
+    },
+    {
+      "id": "E2E-18",
+      "name": "Lỗi cảm biến -> Dashboard \"Lỗi cảm biến mức rác\"",
+      "ok": true,
+      "actual": "Lỗi cảm biến mức rác"
+    },
+    {
+      "id": "E2E-19",
+      "name": "3 thùng hoạt động đồng thời, heartbeat ≤ 10 s",
+      "ok": true,
+      "actual": "seq 11/6/7 -> 12/7/8"
+    },
+    {
+      "id": "E2E-20",
+      "name": "Trang mô phỏng không có lỗi JavaScript (pageerror)",
+      "ok": true,
+      "actual": "không lỗi"
+    }
+  ],
+  "dashboard_model": {
+    "summary": {
+      "total": 3,
+      "normal": 2,
+      "full": 0,
+      "offline": 0,
+      "sensor_error": 1,
+      "collect": 0
+    },
+    "bins": [
+      {
+        "bin_id": "BIN001",
+        "fill_level": 30,
+        "fill_text": "30%",
+        "bar": 30,
+        "lid_text": "Đóng",
+        "warning": false,
+        "online": true,
+        "sensor_ok": false,
+        "simulated": true,
+        "source": "sim3d",
+        "source_text": "Mô phỏng 3D",
+        "hand_text": "",
+        "status": "sensor_error",
+        "status_text": "Lỗi cảm biến mức rác",
+        "rssi_text": "—",
+        "last_text": "12:00:27 (0 giây trước)"
+      },
+      {
+        "bin_id": "BIN003",
+        "fill_level": 70,
+        "fill_text": "70%",
+        "bar": 70,
+        "lid_text": "Đóng",
+        "warning": false,
+        "online": true,
+        "sensor_ok": true,
+        "simulated": true,
+        "source": "sim3d",
+        "source_text": "Mô phỏng 3D",
+        "hand_text": "",
+        "status": "normal",
+        "status_text": "Bình thường",
+        "rssi_text": "—",
+        "last_text": "12:00:20 (8 giây trước)"
+      },
+      {
+        "bin_id": "BIN002",
+        "fill_level": 0,
+        "fill_text": "0%",
+        "bar": 0,
+        "lid_text": "Đóng",
+        "warning": false,
+        "online": true,
+        "sensor_ok": true,
+        "simulated": true,
+        "source": "sim3d",
+        "source_text": "Mô phỏng 3D",
+        "hand_text": "",
+        "status": "normal",
+        "status_text": "Bình thường",
+        "rssi_text": "—",
+        "last_text": "12:00:24 (3 giây trước)"
+      }
+    ],
+    "collect": [],
+    "responses": [
+      {
+        "bin_id": "BIN003",
+        "cmd": "ping",
+        "ok": true,
+        "detail": "pong",
+        "latency_ms": 39,
+        "at": 1793422814688,
+        "time_text": "12:00:14"
+      },
+      {
+        "bin_id": "BIN002",
+        "cmd": "ping",
+        "ok": true,
+        "detail": "pong",
+        "latency_ms": 38,
+        "at": 1793422814687,
+        "time_text": "12:00:14"
+      },
+      {
+        "bin_id": "BIN001",
+        "cmd": "ping",
+        "ok": true,
+        "detail": "pong",
+        "latency_ms": 37,
+        "at": 1793422814686,
+        "time_text": "12:00:14"
+      },
+      {
+        "bin_id": "BIN003",
+        "cmd": "close_lid",
+        "ok": false,
+        "detail": "co nguoi truoc cam bien - khong dong",
+        "latency_ms": 1,
+        "at": 1793422813448,
+        "time_text": "12:00:13"
+      },
+      {
+        "bin_id": "BIN003",
+        "cmd": "open_lid",
+        "ok": true,
+        "detail": "nap mo 10 s",
+        "latency_ms": 2,
+        "at": 1793422810076,
+        "time_text": "12:00:10"
+      }
+    ],
+    "updated": "12:00:28"
+  }
+}

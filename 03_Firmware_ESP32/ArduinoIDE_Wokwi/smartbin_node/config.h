@@ -1,0 +1,73 @@
+// =====================================================================
+// config.h - CẤU HÌNH KHÔNG BÍ MẬT (được phép đưa vào báo cáo / Git)
+// Thông tin Wi-Fi, HiveMQ Cloud nằm trong secrets.h
+// =====================================================================
+#pragma once
+
+// ---------------- Định danh thùng ----------------------------------------
+// QUY ƯỚC MÃ THÙNG (dùng chung toàn hệ thống):
+//   BIN001, BIN002, BIN003  -> 3 thùng trong mô phỏng 3D (source = "sim3d")
+//   BIN_REAL_001            -> ESP32 thật                 (source = "esp32")
+//   BIN_WOKWI_001           -> ESP32 chạy trên Wokwi       (source = "wokwi")
+// Mỗi thùng một mã DUY NHẤT -> không bao giờ trùng topic giữa mô phỏng và thiết bị thật.
+// Ghi đè bằng build_flags trong platformio.ini: -D BIN_ID=\"BIN_REAL_002\"
+#ifndef RUN_ON_WOKWI
+#define RUN_ON_WOKWI 1                 // 1 = chạy trên Wokwi | 0 = nạp vào ESP32 thật
+#endif
+#if RUN_ON_WOKWI
+  #define DEVICE_SOURCE "wokwi"
+  #define DEVICE_SIMULATED true
+  #ifndef BIN_ID
+  #define BIN_ID "BIN_WOKWI_001"
+  #endif
+#else
+  #define DEVICE_SOURCE "esp32"
+  #define DEVICE_SIMULATED false
+  #ifndef BIN_ID
+  #define BIN_ID "BIN_REAL_001"
+  #endif
+#endif
+#define FW_VERSION "4.0.0"
+
+// ---------------- MQTT ---------------------------------------------------
+#define TOPIC_ROOT        "smartbin"    // smartbin/<BIN_ID>/telemetry | availability | cmd | response
+#define MQTT_PORT         8883          // MQTT over TLS (HiveMQ Cloud)
+#define MQTT_KEEPALIVE_S  15            // broker phát Last Will sau ~1,5 x keepalive nếu mất liên lạc
+#ifndef USE_INSECURE_TLS
+#define USE_INSECURE_TLS  0             // 1 = bỏ kiểm tra chứng chỉ (CHỈ để khoanh vùng lỗi)
+#endif
+
+// ---------------- Chân GPIO ----------------------------------------------
+#define HAND_TRIG_PIN   5     // HC-SR04 #1 (mặt trước thùng) - phát hiện tay
+#define HAND_ECHO_PIN   18    //   mạch thật: qua cầu chia áp 1k/2k
+#define LEVEL_TRIG_PIN  19    // HC-SR04 #2 (dưới nắp, chiếu xuống) - đo mức rác
+#define LEVEL_ECHO_PIN  21    //   mạch thật: qua cầu chia áp 1k/2k
+#define SERVO_PIN       13    // servo nắp (SG90)
+#define BUZZER_PIN      14    // buzzer active
+#define LED_PIN         27    // LED đỏ cảnh báo (+ điện trở 220 ohm)
+
+// ---------------- Phát hiện tay & nắp --------------------------------------
+#define HAND_DIST_CM        20.0f   // <= 20 cm: có tay
+#define HAND_CONFIRM_READS  2       // số lần đọc liên tiếp để xác nhận có tay
+#define HAND_SENSE_MS       200     // chu kỳ đọc cảm biến tay
+#define LID_HOLD_MS         3000    // hết tay liên tục 3 s mới đóng nắp
+#define SERVO_OPEN_DEG      90
+#define SERVO_CLOSE_DEG     0
+#define REMOTE_OPEN_MS      10000   // lệnh "open_lid" từ Dashboard: giữ nắp mở 10 s
+
+// ---------------- Đo mức rác ---------------------------------------------
+// ĐO LẠI THEO THÙNG THẬT: đặt thùng rỗng, đọc distance_cm trên Serial -> LEVEL_EMPTY_CM
+#define LEVEL_EMPTY_CM      40.0f   // cảm biến -> đáy thùng rỗng (0 %)
+#define LEVEL_FULL_CM       5.0f    // cảm biến -> mặt rác khi đầy (100 %)
+#define LEVEL_SENSE_MS      1000    // chu kỳ đo mức rác
+#define LEVEL_SETTLE_MS     1000    // chờ nắp đóng ổn định trước khi đo
+#define LEVEL_MAX_FAILS     5       // 5 lần đọc lỗi liên tiếp -> sensor_ok = false
+#define WARN_ON_PERCENT     90      // >= 90 %: bật cảnh báo
+#define WARN_OFF_PERCENT    80      // < 80 %: tắt cảnh báo (trễ 10 %)
+
+// ---------------- Gửi dữ liệu --------------------------------------------
+#define TELEMETRY_MS        10000   // heartbeat: gửi định kỳ 10 s
+#define MIN_PUBLISH_GAP_MS  1000    // gửi do thay đổi: tối đa 1 lần/giây
+#define FILL_REPORT_STEP    5       // % đầy đổi >= 5 điểm -> gửi ngay
+#define MQTT_RETRY_MS       5000    // thử nối lại MQTT mỗi 5 s
+#define WIFI_RETRY_MS       10000   // chủ động gọi WiFi.reconnect() mỗi 10 s khi mất

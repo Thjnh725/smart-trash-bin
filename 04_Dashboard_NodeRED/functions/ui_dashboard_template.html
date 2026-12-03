@@ -1,0 +1,76 @@
+<style>
+  .sb { font-family: Arial, Helvetica, sans-serif; color: #0f2747; width: 100%; }
+  .sb h2 { margin: 4px 0 2px; font-size: 20px; }
+  .sb .sub { color: #5b6b82; font-size: 12px; margin-bottom: 12px; }
+  .sb .kpis { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .sb .kpi { flex: 1 1 140px; border: 1px solid #d8e0ec; border-radius: 8px; padding: 10px 12px; background: #fff; }
+  .sb .kpi .v { font-size: 28px; font-weight: bold; }
+  .sb .kpi .l { font-size: 12px; color: #5b6b82; }
+  .sb .kpi.full .v { color: #c62828; } .sb .kpi.off .v { color: #6b7280; } .sb .kpi.ok .v { color: #2e7d32; }
+  .sb h3 { font-size: 15px; margin: 12px 0 6px; }
+  .sb .collect { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sb .chip { background: #fdecea; border: 1px solid #f5c2c0; color: #b71c1c; border-radius: 14px; padding: 4px 10px; font-size: 13px; }
+  .sb .empty { color: #2e7d32; font-size: 13px; }
+  .sb table { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; }
+  .sb th { text-align: left; background: #eef3fa; padding: 6px 8px; border-bottom: 1px solid #d8e0ec; }
+  .sb td { padding: 6px 8px; border-bottom: 1px solid #edf1f7; vertical-align: middle; }
+  .sb .bar { width: 120px; height: 10px; background: #edf1f7; border-radius: 5px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .sb .bar span { display: block; height: 100%; background: #1565c0; }
+  .sb tr.full .bar span { background: #c62828; }
+  .sb .badge { border-radius: 10px; padding: 2px 8px; font-size: 12px; white-space: nowrap; }
+  .sb .b-normal { background: #e8f5e9; color: #1b5e20; } .sb .b-full { background: #fdecea; color: #b71c1c; }
+  .sb .b-offline { background: #eceff1; color: #455a64; } .sb .b-sensor_error { background: #fff3e0; color: #e65100; }
+  .sb tr.offline td { color: #8a94a6; }
+  .sb .kpi.sen .v { color: #e65100; }
+  .sb .muted { color: #8a94a6; font-size: 12px; }
+  .sb .src { font-size: 11px; border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+  .sb .src-esp32 { background: #e3f2fd; color: #0d47a1; } .sb .src-wokwi { background: #ede7f6; color: #4527a0; }
+  .sb .src-sim3d { background: #e0f2f1; color: #00695c; } .sb .src-sim { background: #f3e5f5; color: #6a1b9a; }
+  .sb .sim { font-size: 11px; color: #6a1b9a; border: 1px dashed #b39ddb; border-radius: 6px; padding: 0 4px; margin-left: 4px; }
+</style>
+<div class="sb">
+  <h2>Giám sát thùng rác thông minh</h2>
+  <div class="sub">Cập nhật lúc {{msg.payload.updated}} · Mất kết nối = nhận Last Will "offline" hoặc quá 30 s không có dữ liệu · Ngưỡng đầy ≥ 90% · Nguồn: ESP32 thật / Wokwi / Mô phỏng 3D</div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="v">{{msg.payload.summary.total}}</div><div class="l">Tổng số thùng</div></div>
+    <div class="kpi ok"><div class="v">{{msg.payload.summary.normal}}</div><div class="l">Bình thường</div></div>
+    <div class="kpi full"><div class="v">{{msg.payload.summary.full}}</div><div class="l">Đầy (≥ 90%)</div></div>
+    <div class="kpi off"><div class="v">{{msg.payload.summary.offline}}</div><div class="l">Mất kết nối</div></div>
+    <div class="kpi full"><div class="v">{{msg.payload.summary.collect}}</div><div class="l">Cần thu gom</div></div>
+    <div class="kpi sen"><div class="v">{{msg.payload.summary.sensor_error}}</div><div class="l">Lỗi cảm biến</div></div>
+  </div>
+
+  <h3>Cần thu gom ({{msg.payload.collect.length}})</h3>
+  <div class="collect">
+    <div class="empty" ng-if="!msg.payload.collect.length">Không có thùng nào cần thu gom</div>
+    <div class="chip" ng-repeat="c in msg.payload.collect">{{c.bin_id}} · {{c.fill_text}}<span ng-if="!c.online"> · mất kết nối, kiểm tra tại chỗ</span></div>
+  </div>
+
+  <h3>Danh sách thùng</h3>
+  <table>
+    <tr><th>Mã thùng</th><th>Nguồn</th><th>Mức đầy</th><th>Nắp</th><th>Cảnh báo</th><th>Trạng thái</th><th>Wi-Fi</th><th>Cập nhật gần nhất</th></tr>
+    <tr ng-repeat="b in msg.payload.bins" ng-class="b.status">
+      <td><b>{{b.bin_id}}</b></td>
+      <td><span class="src src-{{b.source}}">{{b.source_text}}</span></td>
+      <td><span class="bar"><span ng-style="{width: b.bar + '%'}"></span></span>{{b.fill_text}}</td>
+      <td>{{b.lid_text}}<span class="muted" ng-if="b.hand_text"> · {{b.hand_text}}</span></td>
+      <td><span class="badge b-full" ng-if="b.warning">LED + buzzer BẬT</span><span class="muted" ng-if="!b.warning">—</span></td>
+      <td><span class="badge b-{{b.status}}">{{b.status_text}}</span></td>
+      <td>{{b.rssi_text}}</td>
+      <td>{{b.last_text}}</td>
+    </tr>
+    <tr ng-if="!msg.payload.bins.length"><td colspan="8">Chưa nhận được dữ liệu từ thùng nào. Kiểm tra ESP32 và kết nối MQTT.</td></tr>
+  </table>
+
+  <h3>Phản hồi lệnh gần nhất</h3>
+  <div class="empty" ng-if="!msg.payload.responses.length" style="color:#5b6b82">Chưa gửi lệnh nào. Dùng nhóm "Điều khiển" bên dưới.</div>
+  <table ng-if="msg.payload.responses.length">
+    <tr><th>Lúc</th><th>Thùng</th><th>Lệnh</th><th>Kết quả</th><th>Chi tiết</th><th>Thời gian phản hồi</th></tr>
+    <tr ng-repeat="r in msg.payload.responses">
+      <td>{{r.time_text}}</td><td>{{r.bin_id}}</td><td>{{r.cmd}}</td>
+      <td><span class="badge" ng-class="r.ok ? 'b-normal' : 'b-full'">{{r.ok ? 'OK' : 'Từ chối'}}</span></td>
+      <td>{{r.detail}}</td><td>{{r.latency_ms !== null ? r.latency_ms + ' ms' : '—'}}</td>
+    </tr>
+  </table>
+</div>

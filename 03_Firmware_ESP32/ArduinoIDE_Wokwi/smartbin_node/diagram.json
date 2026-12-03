@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "author": "Smart Trash Bin team",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-hc-sr04", "id": "hand", "top": -200, "left": -150, "attrs": { "distance": "100" } },
+    { "type": "wokwi-hc-sr04", "id": "level", "top": -200, "left": 120, "attrs": { "distance": "40" } },
+    { "type": "wokwi-servo", "id": "servo", "top": 20, "left": 260, "attrs": {} },
+    { "type": "wokwi-buzzer", "id": "bz", "top": 170, "left": 260, "attrs": { "volume": "0.2" } },
+    { "type": "wokwi-led", "id": "led", "top": 150, "left": 380, "attrs": { "color": "red" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": 240, "left": 370, "rotate": 90, "attrs": { "value": "220" } },
+    { "type": "wokwi-text", "id": "t1", "top": -230, "left": -170, "attrs": { "text": "HC-SR04 #1 - phat hien tay (<= 20 cm)" } },
+    { "type": "wokwi-text", "id": "t2", "top": -230, "left": 100, "attrs": { "text": "HC-SR04 #2 - muc rac (40 cm = rong, 8.5 cm = 90%)" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+
+    [ "hand:VCC", "esp:5V", "red", [] ],
+    [ "hand:GND", "esp:GND.1", "black", [] ],
+    [ "hand:TRIG", "esp:5", "green", [] ],
+    [ "hand:ECHO", "esp:18", "blue", [] ],
+
+    [ "level:VCC", "esp:5V", "red", [] ],
+    [ "level:GND", "esp:GND.1", "black", [] ],
+    [ "level:TRIG", "esp:19", "green", [] ],
+    [ "level:ECHO", "esp:21", "blue", [] ],
+
+    [ "servo:V+", "esp:5V", "red", [] ],
+    [ "servo:GND", "esp:GND.2", "black", [] ],
+    [ "servo:PWM", "esp:13", "orange", [] ],
+
+    [ "bz:2", "esp:14", "purple", [] ],
+    [ "bz:1", "esp:GND.2", "black", [] ],
+
+    [ "led:A", "esp:27", "red", [] ],
+    [ "led:C", "r1:1", "black", [] ],
+    [ "r1:2", "esp:GND.2", "black", [] ]
+  ],
+  "dependencies": {}
+}

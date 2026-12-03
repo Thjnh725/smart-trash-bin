@@ -1,0 +1,20 @@
+flowchart LR
+  subgraph DEV["Thiết bị & mô phỏng (mỗi thùng 1 client)"]
+    R["ESP32 BIN_REAL_001"]
+    S3["Thùng 3D BIN001..BIN003"]
+  end
+  BR[("MQTT Broker<br/>HiveMQ Cloud")]
+  subgraph APP["Ứng dụng"]
+    NR["Node-RED"]
+    MX["MQTTX"]
+    OB["Mô phỏng 3D – observer<br/>(digital twin, chỉ đọc)"]
+  end
+  R -- "smartbin/&lt;id&gt;/telemetry · JSON · QoS0 · retained" --> BR
+  S3 -- "smartbin/&lt;id&gt;/availability · online / LWT offline · QoS1 · retained" --> BR
+  R -- "smartbin/&lt;id&gt;/response · JSON · QoS1" --> BR
+  BR -- "smartbin/+/telemetry · availability · response" --> NR
+  NR -- "smartbin/&lt;id&gt;/cmd · {cmd, req_id} · QoS1 · KHÔNG retained" --> BR
+  BR -- "chỉ cmd của chính thùng đó" --> R
+  BR -- "cmd" --> S3
+  BR -- "smartbin/#" --> MX
+  BR -- "smartbin/+/telemetry" --> OB

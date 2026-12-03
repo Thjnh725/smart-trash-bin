@@ -1,0 +1,27 @@
+flowchart LR
+  subgraph S["① SENSING – thiết bị / mô phỏng"]
+    direction TB
+    E["ESP32 thật<br/>BIN_REAL_001<br/>firmware v4"]
+    W["ESP32 trên Wokwi<br/>BIN_WOKWI_001"]
+    T["Mô phỏng 3D (Three.js)<br/>BIN001 · BIN002 · BIN003<br/>mỗi thùng = 1 MQTT client"]
+  end
+  subgraph N["② NETWORK"]
+    WF["Wi-Fi 2.4 GHz<br/>MQTT/TLS :8883"]
+    WS["Trình duyệt<br/>MQTT/WebSocket TLS :8884"]
+  end
+  subgraph M["③ MIDDLEWARE"]
+    B[("HiveMQ Cloud<br/>MQTT Broker")]
+    LB[("Broker cục bộ dự phòng<br/>mini_broker.js :1883 / :8083")]
+  end
+  subgraph A["④ APPLICATION"]
+    NR["Node-RED<br/>xử lý trạng thái · cảnh báo<br/>lệnh · phản hồi"] --> D["Dashboard /ui<br/>giám sát nhiều thùng"]
+    X["MQTTX<br/>kiểm thử"]
+  end
+  E --> WF --> B
+  W --> WF
+  T --> WS --> B
+  B <--> NR
+  B -.-> X
+  LB -. "khi không có Internet" .- NR
+  Q(("Lao công /<br/>Quản lý")) -.-> D
+  U(("Người dùng")) -.-> E

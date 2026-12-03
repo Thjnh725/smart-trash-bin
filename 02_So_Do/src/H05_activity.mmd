@@ -1,0 +1,28 @@
+flowchart TD
+  S([Khởi động ESP32]) --> I["Khởi tạo chân, servo đóng 0°<br/>Wi-Fi begin, cấu hình MQTT/TLS"]
+  I --> LOOP{{"loop() – không dùng delay dài"}}
+  LOOP --> NW["Kiểm tra Wi-Fi / MQTT<br/>mất thì thử lại (5 s)"]
+  NW --> T1{"Đủ 200 ms?"}
+  T1 -- Có --> RH["Đọc HC-SR04 #1"]
+  RH --> HD{"≤ 20 cm<br/>2 lần liên tiếp?"}
+  HD -- Có --> OP["Nắp mở (servo 90°)<br/>cập nhật mốc thấy tay"]
+  HD -- Không --> CL{"Nắp mở và<br/>hết tay ≥ 3 s?"}
+  CL -- Có --> CLS["Đóng nắp (servo 0°)"]
+  CL -- Không --> T2
+  OP --> T2
+  CLS --> T2
+  T1 -- Không --> T2{"Đủ 1 s và nắp đóng ổn định ≥ 1 s?"}
+  T2 -- Có --> RL["Đọc HC-SR04 #2"]
+  RL --> V{"Số đo hợp lệ<br/>(2–400 cm)?"}
+  V -- Không --> ER["Đếm lỗi; 5 lần liên tiếp<br/>→ sensor_ok = false"]
+  V -- Có --> MF["Lọc trung vị 5 mẫu<br/>fill = (40 − d) / 35 × 100"]
+  MF --> WN{"fill ≥ 90%?<br/>(tắt khi &lt; 80%)"}
+  WN -- Có --> AL["LED nháy + buzzer bíp"]
+  WN -- Không --> OFF["Tắt LED, buzzer"]
+  AL --> PB
+  OFF --> PB
+  ER --> PB
+  T2 -- Không --> PB{"Có thay đổi hoặc<br/>đủ 10 s?"}
+  PB -- Có --> PUB["Publish telemetry JSON"]
+  PB -- Không --> LOOP
+  PUB --> LOOP

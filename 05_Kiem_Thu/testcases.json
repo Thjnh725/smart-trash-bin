@@ -1,0 +1,236 @@
+[
+ {
+  "id": "TC01",
+  "muc_tieu": "ESP32 kết nối Wi-Fi",
+  "dieu_kien": "ESP32 thật, secrets.h đã điền Wi-Fi 2.4 GHz",
+  "cac_buoc": "Nạp firmware (env bin_real_001), mở Serial 115200",
+  "expected": "Serial in \"[WiFi] connected, IP=…\"",
+  "actual": "Not Tested – chưa có phiên chạy trên ESP32 thật",
+  "status": "Not Tested"
+ },
+ {
+  "id": "TC02",
+  "muc_tieu": "ESP32 kết nối MQTT (HiveMQ, TLS 8883)",
+  "dieu_kien": "TC01 đạt; tài khoản HiveMQ cho thiết bị",
+  "cac_buoc": "Quan sát Serial sau khi có Wi-Fi",
+  "expected": "\"[MQTT] connected\"; availability = online",
+  "actual": "Not Tested",
+  "status": "Not Tested"
+ },
+ {
+  "id": "TC03",
+  "muc_tieu": "MQTTX nhận telemetry",
+  "dieu_kien": "MQTTX kết nối cùng broker",
+  "cac_buoc": "Subscribe smartbin/#",
+  "expected": "Thấy telemetry JSON của các thùng",
+  "actual": "Not Tested – chưa chụp MQTTX trong lần kiểm thử này",
+  "status": "Not Tested"
+ },
+ {
+  "id": "TC04",
+  "muc_tieu": "Node-RED nhận telemetry",
+  "dieu_kien": "Node-RED + broker chạy",
+  "cac_buoc": "Mở /ui sau khi thùng gửi dữ liệu",
+  "expected": "Bảng có đủ thùng, đúng % đầy",
+  "actual": "Đạt. Chạy thật trên laptop nhóm: Node-RED 5.0.9 + mini_broker + mô phỏng 3D, 31/10/2026: Dashboard hiện 3 thùng BIN001/002/003 (20/45/70 %) – ảnh RT02",
+  "status": "Pass"
+ },
+ {
+  "id": "TC05",
+  "muc_tieu": "Dashboard hiển thị telemetry",
+  "dieu_kien": "TC04",
+  "cac_buoc": "Quan sát KPI và bảng",
+  "expected": "KPI + bảng khớp dữ liệu",
+  "actual": "Đạt – KPI Tổng 3, Bình thường 2, Đầy 1 (ảnh RT02)",
+  "status": "Pass"
+ },
+ {
+  "id": "TC06",
+  "muc_tieu": "Mô phỏng 3D gửi telemetry",
+  "dieu_kien": "Trang 3D kết nối broker",
+  "cac_buoc": "Bấm Kết nối",
+  "expected": "3/3 thùng online, có gói telemetry",
+  "actual": "Đạt – \"3/3 thùng đã kết nối\" (E2E tự động (11_Kiem_Thu_Tu_Dong, broker cục bộ, 31/10/2026) E2E-01; Chạy thật trên laptop nhóm: Node-RED 5.0.9 + mini_broker + mô phỏng 3D, 31/10/2026)",
+  "status": "Pass"
+ },
+ {
+  "id": "TC07",
+  "muc_tieu": "3D thay đổi trạng thái",
+  "dieu_kien": "TC06",
+  "cac_buoc": "Approach Bin, Add Trash, Simulate Full",
+  "expected": "Nắp mở/đóng, rác tăng, LED đỏ",
+  "actual": "Đạt – E2E-04..07; ảnh RT01: nắp BIN001 mở khi có người, LED BIN002 sáng",
+  "status": "Pass"
+ },
+ {
+  "id": "TC08",
+  "muc_tieu": "Dashboard cập nhật khi 3D thay đổi",
+  "dieu_kien": "TC04, TC06",
+  "cac_buoc": "Bấm Approach Bin trên BIN001",
+  "expected": "Cột Nắp = Mở rồi Đóng",
+  "actual": "Đạt – Dashboard thấy \"Mở\" sau 1 551 ms (gồm 1,4 s người đi tới); đóng lại sau 8 269 ms kể từ lúc bấm (E2E-04/05)",
+  "status": "Pass"
+ },
+ {
+  "id": "TC09",
+  "muc_tieu": "Mức đầy tăng",
+  "dieu_kien": "TC06",
+  "cac_buoc": "Add Trash (+10 %) trên BIN001",
+  "expected": "20 % → 30 % sau khi nắp đóng yên 1 s",
+  "actual": "Đạt – E2E-06: 30 %",
+  "status": "Pass"
+ },
+ {
+  "id": "TC10",
+  "muc_tieu": "Mức đầy vượt 90 %",
+  "dieu_kien": "TC06",
+  "cac_buoc": "Simulate Full (95 %) trên BIN002",
+  "expected": "Trạng thái \"Đầy – cần thu gom\"",
+  "actual": "Đạt – E2E-07 và ảnh RT02 (95 %)",
+  "status": "Pass"
+ },
+ {
+  "id": "TC11",
+  "muc_tieu": "Cảnh báo được kích hoạt",
+  "dieu_kien": "TC10",
+  "cac_buoc": "Quan sát Dashboard + 3D",
+  "expected": "warning = true, toast, LED nháy (3D)",
+  "actual": "Đạt trên mô phỏng – toast \"BIN002 đã đầy 95 %\" (E2E-09), cột Cảnh báo \"LED + buzzer BẬT\" (RT02). LED/buzzer phần cứng: Not Tested",
+  "status": "Pass (mô phỏng)"
+ },
+ {
+  "id": "TC12",
+  "muc_tieu": "Nắp mở",
+  "dieu_kien": "Thùng 3D / ESP32",
+  "cac_buoc": "Người vào vùng cảm biến",
+  "expected": "lid_status = open",
+  "actual": "Đạt trên 3D (RT01, E2E-04). Servo thật: Not Tested",
+  "status": "Pass (mô phỏng)"
+ },
+ {
+  "id": "TC13",
+  "muc_tieu": "Nắp đóng",
+  "dieu_kien": "TC12",
+  "cac_buoc": "Người rời đi",
+  "expected": "Đóng sau 3 s không có người",
+  "actual": "Đạt trên 3D (E2E-05). Servo thật: Not Tested",
+  "status": "Pass (mô phỏng)"
+ },
+ {
+  "id": "TC14",
+  "muc_tieu": "Thùng mất kết nối",
+  "dieu_kien": "TC06",
+  "cac_buoc": "Simulate Offline (ngắt đột ngột, không gửi DISCONNECT)",
+  "expected": "Broker phát Last Will \"offline\"",
+  "actual": "Đạt – E2E-15; RT04",
+  "status": "Pass"
+ },
+ {
+  "id": "TC15",
+  "muc_tieu": "Node-RED nhận availability",
+  "dieu_kien": "TC14",
+  "cac_buoc": "Quan sát Dashboard",
+  "expected": "BIN001 = \"Mất kết nối (LWT)\"",
+  "actual": "Đạt – ảnh RT04 (Node-RED thật)",
+  "status": "Pass"
+ },
+ {
+  "id": "TC16",
+  "muc_tieu": "Dashboard báo mất kết nối",
+  "dieu_kien": "TC14",
+  "cac_buoc": "Quan sát KPI và toast",
+  "expected": "KPI Mất kết nối = 1, toast",
+  "actual": "Đạt – KPI = 1 (RT04), toast \"BIN001 mất kết nối\" (E2E-16)",
+  "status": "Pass"
+ },
+ {
+  "id": "TC17",
+  "muc_tieu": "Ping tất cả thùng",
+  "dieu_kien": "Có thùng online",
+  "cac_buoc": "Bấm \"Ping tất cả thùng\"",
+  "expected": "Mỗi thùng online trả response pong",
+  "actual": "Đạt – E2E-14: 3/3 pong (17–21 ms); RT04: 2 thùng online trả lời (231 ms, 327 ms – tab 3D chạy nền)",
+  "status": "Pass"
+ },
+ {
+  "id": "TC18",
+  "muc_tieu": "3 thùng mô phỏng hoạt động đồng thời",
+  "dieu_kien": "TC06",
+  "cac_buoc": "Để chạy > 10 s",
+  "expected": "Cả 3 thùng gửi heartbeat",
+  "actual": "Đạt – E2E-19 (seq tăng ở cả 3 thùng)",
+  "status": "Pass"
+ },
+ {
+  "id": "TC19",
+  "muc_tieu": "ESP32 thật chạy cùng 3 thùng mô phỏng",
+  "dieu_kien": "ESP32 BIN_REAL_001 + trang 3D cùng broker",
+  "cac_buoc": "Bật cả hai",
+  "expected": "Dashboard có 4 thùng; 3D hiện bản sao tím của ESP32",
+  "actual": "Not Tested – cần ESP32 thật hoặc Wokwi kết nối cùng broker",
+  "status": "Not Tested"
+ },
+ {
+  "id": "TC20",
+  "muc_tieu": "Dashboard xác định thùng cần thu gom",
+  "dieu_kien": "TC10",
+  "cac_buoc": "Quan sát mục \"Cần thu gom\"",
+  "expected": "Có BIN002 · 95 %",
+  "actual": "Đạt – E2E-08; ảnh RT02",
+  "status": "Pass"
+ },
+ {
+  "id": "TC21",
+  "muc_tieu": "Lệnh open_lid từ Dashboard (2 chiều)",
+  "dieu_kien": "TC04",
+  "cac_buoc": "Chọn BIN003 → Mở nắp (10 s)",
+  "expected": "Nắp 3D mở, response OK",
+  "actual": "Đạt – RT03: response OK sau 32 ms; cột Nắp BIN003 = Mở",
+  "status": "Pass"
+ },
+ {
+  "id": "TC22",
+  "muc_tieu": "close_lid khi còn người (an toàn)",
+  "dieu_kien": "Người đứng trước BIN003",
+  "cac_buoc": "Gửi close_lid",
+  "expected": "Từ chối, nắp vẫn mở",
+  "actual": "Đạt – E2E-13: \"co nguoi truoc cam bien - khong dong\"",
+  "status": "Pass"
+ },
+ {
+  "id": "TC23",
+  "muc_tieu": "Mô phỏng 3D qua HiveMQ Cloud (WSS 8884)",
+  "dieu_kien": "Tài khoản HiveMQ",
+  "cac_buoc": "Kết nối wss://…:8884/mqtt",
+  "expected": "3/3 thùng online, Node-RED nhận",
+  "actual": "Not Tested – cần tài khoản HiveMQ của nhóm",
+  "status": "Not Tested"
+ },
+ {
+  "id": "TC24",
+  "muc_tieu": "Wokwi chạy firmware v4",
+  "dieu_kien": "Project Wokwi với diagram.json",
+  "cac_buoc": "Start simulation, kéo thanh distance",
+  "expected": "Nắp mở, % đầy đổi, gửi MQTT",
+  "actual": "Not Tested",
+  "status": "Not Tested"
+ },
+ {
+  "id": "TC25",
+  "muc_tieu": "Kiểm thử đơn vị logic firmware (g++)",
+  "dieu_kien": "Máy có g++",
+  "cac_buoc": "Chạy test_logic_native.cpp",
+  "expected": "Tất cả PASS",
+  "actual": "Đạt – 56/56 PASS",
+  "status": "Pass"
+ },
+ {
+  "id": "TC26",
+  "muc_tieu": "Kiểm thử đơn vị Function Node-RED",
+  "dieu_kien": "Node.js",
+  "cac_buoc": "node test/test_functions.js",
+  "expected": "Tất cả PASS",
+  "actual": "Đạt – 39/39 PASS",
+  "status": "Pass"
+ }
+]

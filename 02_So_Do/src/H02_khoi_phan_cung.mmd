@@ -1,0 +1,21 @@
+flowchart LR
+  PS["Nguồn 5 V ≥ 1 A<br/>(adapter / USB)"] --> ESP
+  PS --> SV
+  subgraph IN["Khối cảm biến (đầu vào)"]
+    H["HC-SR04 #1<br/>phát hiện tay<br/>ngưỡng 20 cm"]
+    L["HC-SR04 #2<br/>đo mức rác<br/>40 cm = 0%, 5 cm = 100%"]
+  end
+  subgraph CPU["Khối xử lý & truyền thông"]
+    ESP["ESP32<br/>Wi-Fi 2.4 GHz<br/>MQTT/TLS"]
+  end
+  subgraph OUT["Khối chấp hành & cảnh báo (đầu ra)"]
+    SV["Servo SG90<br/>0° đóng / 90° mở"]
+    LED["LED đỏ<br/>nháy khi ≥ 90%"]
+    BZ["Buzzer active<br/>bíp khi ≥ 90%"]
+  end
+  H -- "TRIG 5 / ECHO 18" --> ESP
+  L -- "TRIG 19 / ECHO 21" --> ESP
+  ESP -- "PWM 13" --> SV
+  ESP -- "GPIO 27" --> LED
+  ESP -- "GPIO 14" --> BZ
+  ESP -. "Wi-Fi" .-> CLOUD[("HiveMQ Cloud")]

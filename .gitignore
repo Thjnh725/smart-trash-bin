@@ -1,0 +1,23 @@
+.pio/
+secrets.h
+node_modules/
+flows_cred.json
+
+# Bi mat / thong tin dang nhap (chi dua file *.example len)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Build output, phu thuoc
+dist/
+.pio/build/
+.vscode/.browse*
+
+# Rac he dieu hanh / Office
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*
+*.log

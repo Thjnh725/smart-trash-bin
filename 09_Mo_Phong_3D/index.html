@@ -1,0 +1,1006 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Trash Bin – Mô phỏng 3D</title>
+<style>
+  :root { --ink:#0f2747; --muted:#5b6b82; --line:#d8e0ec; --bg:#f4f7fb; --card:#fff; --blue:#1f3a8a;
+          --ok:#1b5e20; --okbg:#e8f5e9; --full:#b71c1c; --fullbg:#fdecea; --off:#455a64; --offbg:#eceff1; --sen:#e65100; --senbg:#fff3e0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: Arial, Helvetica, sans-serif; color: var(--ink); background: var(--bg); }
+  .app { display: grid; grid-template-columns: 360px 1fr; grid-template-rows: 100%; height: 100vh; }
+  aside { overflow-y: auto; padding: 12px 14px; background: var(--card); border-right: 1px solid var(--line); }
+  h1 { font-size: 17px; margin: 2px 0 2px; } h2 { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--blue); }
+  .sub { color: var(--muted); font-size: 12px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 6px 0 2px; }
+  input[type=text], input[type=password], select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; color: var(--ink); }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; font-size: 13px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--blue); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .bins { display: grid; gap: 6px; }
+  .bin { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; text-align: left; align-items: center; }
+  .bin.on { border: 2px solid var(--blue); background: #eef3fa; }
+  .bin .st { grid-column: 1 / -1; justify-self: start; }
+  .pct { font-weight: bold; }
+  .bin .tag { justify-self: start; }
+  .tag { font-size: 11px; color: #6a1b9a; border: 1px dashed #b39ddb; border-radius: 6px; padding: 0 4px; }
+  .st { border-radius: 10px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+  .st.normal { background: var(--okbg); color: var(--ok); } .st.full { background: var(--fullbg); color: var(--full); }
+  .st.offline { background: var(--offbg); color: var(--off); } .st.sensor { background: var(--senbg); color: var(--sen); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; color: var(--muted); font-weight: normal; padding: 3px 4px; width: 46%; }
+  td { padding: 3px 4px; border-bottom: 1px solid #edf1f7; }
+  .muted { color: var(--muted); }
+  ul#events { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
+  main { position: relative; overflow: hidden; }
+  #view { position: absolute; inset: 0; }
+  .no3d { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); padding: 30px; font-size: 14px; }
+  .legend { position: absolute; left: 12px; top: 10px; background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); }
+  #logbox { position: absolute; right: 10px; bottom: 10px; width: min(560px, 60%); max-height: 34%; overflow-y: auto; background: rgba(255,255,255,.95);
+            border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 11.5px/1.45 Consolas, monospace; }
+  #logbox .l { word-break: break-all; }
+  #logbox .l span { color: var(--muted); } .l.out b { color: #1565c0; } .l.in b { color: #2e7d32; } .l.sys { color: var(--muted); }
+  .bin-label { background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 12px;
+               text-align: center; line-height: 1.45; white-space: nowrap; box-shadow: 0 1px 4px rgba(15,39,71,.12); }
+  .bin-label[data-status=full] { border-color: #f5c2c0; } .bin-label[data-status=offline] { opacity: .8; }
+  @media (max-width: 820px) { .app { grid-template-columns: 1fr; grid-template-rows: auto 70vh; } aside { border-right: 0; } #logbox { width: calc(100% - 20px); } }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1>Smart Trash Bin – Mô phỏng 3D</h1>
+    <div class="sub">3 thùng mô phỏng (BIN001–BIN003), mỗi thùng là một MQTT client riêng. Thiết bị thật/Wokwi hiện thành bản sao số màu tím.</div>
+
+    <h2>1. Kết nối MQTT broker</h2>
+    <label for="preset">Broker</label>
+    <select id="preset">
+      <option value="">— chọn mẫu —</option>
+      <option value="hivemq">HiveMQ Cloud (WebSocket TLS, cổng 8884)</option>
+      <option value="local">Broker cục bộ dự phòng (ws, cổng 8083)</option>
+    </select>
+    <label for="url">URL WebSocket</label>
+    <input id="url" type="text" spellcheck="false">
+    <div class="grid2">
+      <div><label for="user">Username</label><input id="user" type="text" autocomplete="username"></div>
+      <div><label for="pass">Password</label><input id="pass" type="password" autocomplete="current-password"></div>
+    </div>
+    <label class="row" style="color:var(--ink)"><input id="remember" type="checkbox"> Ghi nhớ mật khẩu trên máy này</label>
+    <div class="row" style="margin-top:6px">
+      <button id="btn-connect" class="primary">Kết nối</button>
+      <button id="btn-disconnect">Ngắt</button>
+      <button id="btn-forget">Xóa thông tin đã lưu</button>
+    </div>
+    <div style="margin-top:6px" id="connstate"></div>
+
+    <h2>2. Chọn thùng</h2>
+    <div class="bins" id="bins"></div>
+
+    <h2>3. Điều khiển thùng đang chọn</h2>
+    <div class="grid2">
+      <button data-act="approach">Approach Bin</button>
+      <button data-act="addTrash">Add Trash (+10%)</button>
+      <button data-act="openLid">Open Lid</button>
+      <button data-act="closeLid">Close Lid</button>
+      <button data-act="full">Simulate Full (95%)</button>
+      <button data-act="reset">Reset Bin (thu gom)</button>
+      <button data-act="offline" id="btn-offline">Simulate Offline</button>
+      <button data-act="sensor" id="btn-sensor">Lỗi cảm biến</button>
+    </div>
+    <label for="fill">Mức rác thực trong thùng: <b id="fillv">0%</b></label>
+    <input id="fill" type="range" min="0" max="100" step="1" style="width:100%" data-act="fill">
+    <label class="row" style="color:var(--ink)"><input id="sound" type="checkbox"> Phát âm buzzer khi có thùng đầy</label>
+
+    <h2>4. Trạng thái</h2>
+    <table id="info"></table>
+    <h2>Sự kiện gần đây</h2>
+    <ul id="events"></ul>
+  </aside>
+  <main>
+    <div id="view"></div>
+    <div class="legend">Kéo chuột để xoay · cuộn để phóng to · bấm vào thùng để chọn · vòng tròn trước thùng = vùng cảm biến</div>
+    <div id="logbox"><div id="log"></div></div>
+  </main>
+</div>
+<script type="module">
+// =====================================================================
+// scene.js - CẢNH 3D (Three.js r160): thùng rác, nắp, mức rác, LED, vùng cảm biến, người dùng
+// Chỉ VẼ trạng thái. Mọi quyết định (mở/đóng nắp, % đầy, cảnh báo) nằm ở bin_sim.js.
+// =====================================================================
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+const BIN_H = 1.1, BIN_R = 0.45, ZONE_Z = 1.05, SPAWN_Z = 3.6;
+
+class SmartBinScene {
+  constructor(container, onPick) {
+    this.container = container; this.onPick = onPick;
+    this.views = new Map();           // id -> view
+    const w = container.clientWidth, h = container.clientHeight;
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(w, h);
+    this.renderer.shadowMap.enabled = true;
+    container.appendChild(this.renderer.domElement);
+
+    this.labels = new CSS2DRenderer();
+    this.labels.setSize(w, h);
+    Object.assign(this.labels.domElement.style, { position: 'absolute', top: '0', left: '0', pointerEvents: 'none' });
+    container.appendChild(this.labels.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xf4f7fb);
+    this.camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 200);
+    this.camera.position.set(2.5, 5.2, 10.5);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.target.set(1.5, 0.6, 0.6);
+    this.controls.maxPolarAngle = Math.PI * 0.49;
+    this.controls.enableDamping = true;
+
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c4d6, 0.9));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    sun.position.set(6, 10, 7); sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -12, right: 14, top: 10, bottom: -8 });
+    this.scene.add(sun);
+
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ color: 0xe3e8ef }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+    this.scene.add(ground);
+    const grid = new THREE.GridHelper(60, 60, 0xc9d2de, 0xd8dee7); grid.position.y = 0.002;
+    this.scene.add(grid);
+
+    this.raycaster = new THREE.Raycaster(); this.pointer = new THREE.Vector2();
+    this.renderer.domElement.addEventListener('pointerdown', e => this._pick(e));
+    window.addEventListener('resize', () => this.resize());
+    this.clock = new THREE.Clock();
+  }
+
+  resize() {
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h); this.labels.setSize(w, h);
+  }
+
+  _pick(e) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const meshes = [];
+    for (const v of this.views.values()) v.group.traverse(o => { if (o.isMesh) { o.userData.binId = v.id; meshes.push(o); } });
+    const hit = this.raycaster.intersectObjects(meshes, false)[0];
+    if (hit) this.onPick(hit.object.userData.binId);
+  }
+
+  /** Tạo một thùng. kind = 'sim' (thùng 3D điều khiển được) | 'twin' (bản sao ESP32 thật/Wokwi) */
+  addBin(id, x, color, kind = 'sim') {
+    const g = new THREE.Group(); g.position.set(x, 0, 0);
+    const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(BIN_R, BIN_R * 0.85, BIN_H, 40, 1, true), bodyMat);
+    body.position.y = BIN_H / 2; body.castShadow = true; g.add(body);
+    const bottom = new THREE.Mesh(new THREE.CircleGeometry(BIN_R * 0.85, 40), bodyMat);
+    bottom.rotation.x = -Math.PI / 2; bottom.position.y = 0.01; g.add(bottom);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(BIN_R, 0.025, 8, 48), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+    rim.rotation.x = Math.PI / 2; rim.position.y = BIN_H; g.add(rim);
+
+    // Rác bên trong: chiều cao = % đầy THỰC
+    const trashMat = new THREE.MeshStandardMaterial({ color: 0x6b5b45, roughness: 1 });
+    const trash = new THREE.Mesh(new THREE.CylinderGeometry(BIN_R * 0.93, BIN_R * 0.83, 1, 32), trashMat);
+    trash.position.y = 0.01; trash.scale.y = 0.001; g.add(trash);
+
+    // Nắp: bản lề ở mép sau
+    const hinge = new THREE.Group(); hinge.position.set(0, BIN_H + 0.02, -BIN_R); g.add(hinge);
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(BIN_R + 0.03, BIN_R + 0.03, 0.06, 40),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.75), roughness: 0.4 }));
+    lid.position.set(0, 0.03, BIN_R); lid.castShadow = true; hinge.add(lid);
+
+    // Hộp điện tử phía trước: ESP32 + HC-SR04 (2 "mắt") + LED + buzzer
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.2, 0.08), new THREE.MeshStandardMaterial({ color: 0x1f2937 }));
+    box.position.set(0, BIN_H - 0.18, BIN_R - 0.01); g.add(box);
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xc0c7d1, metalness: 0.6, roughness: 0.3 });
+    for (const dx of [-0.09, 0.09]) {
+      const eye = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 20), eyeMat);
+      eye.rotation.x = Math.PI / 2; eye.position.set(dx, BIN_H - 0.18, BIN_R + 0.05); g.add(eye);
+    }
+    const ledMat = new THREE.MeshStandardMaterial({ color: 0x5b0d0d, emissive: 0x000000 });
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), ledMat);
+    led.position.set(0.13, BIN_H - 0.05, BIN_R + 0.01); g.add(led);
+    const ledLight = new THREE.PointLight(0xff2020, 0, 1.6); ledLight.position.copy(led.position).add(new THREE.Vector3(0, 0, 0.1)); g.add(ledLight);
+
+    // Vùng phát hiện người dùng (≤ 20 cm trên mạch thật; phóng to cho dễ nhìn)
+    const zoneMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.18, depthWrite: false });
+    const zone = new THREE.Mesh(new THREE.CircleGeometry(0.55, 40), zoneMat);
+    zone.rotation.x = -Math.PI / 2; zone.position.set(0, 0.006, ZONE_Z); g.add(zone);
+    if (kind === 'twin') zone.visible = false;
+
+    // Vòng chọn
+    const sel = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.8, 48), new THREE.MeshBasicMaterial({ color: 0x1f3a8a, transparent: true, opacity: 0.85 }));
+    sel.rotation.x = -Math.PI / 2; sel.position.y = 0.008; sel.visible = false; g.add(sel);
+
+    // Người dùng (chỉ thùng mô phỏng)
+    const person = new THREE.Group();
+    const skin = new THREE.MeshStandardMaterial({ color: 0xf2c6a0 }), shirt = new THREE.MeshStandardMaterial({ color: 0x2563eb });
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.6, 6, 12), shirt); torso.position.y = 0.95; torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 20, 16), skin); head.position.y = 1.55; head.castShadow = true;
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x334155 });
+    const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.5, 4, 8), legMat); legL.position.set(-0.08, 0.32, 0);
+    const legR = legL.clone(); legR.position.x = 0.08;
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.45, 4, 8), shirt); arm.position.set(0.22, 1.05, -0.12); arm.rotation.x = -0.9;
+    person.add(torso, head, legL, legR, arm);
+    person.position.set(0, 0, SPAWN_Z); person.rotation.y = Math.PI; person.visible = false;
+    g.add(person);
+    const bag = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.8 }));
+    bag.visible = false; g.add(bag);
+
+    // Nhãn nổi
+    const el = document.createElement('div'); el.className = 'bin-label';
+    const label = new CSS2DObject(el); label.position.set(0, BIN_H + 0.95, 0); g.add(label);
+
+    this.scene.add(g);
+    const v = { id, kind, group: g, body, bodyMat, baseColor: new THREE.Color(color), trash, hinge, ledMat, ledLight, zone, zoneMat, sel, person, legL, legR,
+      bag, el, lidAngle: 0, trashH: 0, personZ: SPAWN_Z, personTarget: SPAWN_Z, onArrive: null, bagT: -1, onBag: null };
+    this.views.set(id, v);
+    return v;
+  }
+
+  /** Người dùng đi tới (true) hoặc đi ra (false). onArrive gọi khi tới nơi. */
+  walk(id, toBin, onArrive) {
+    const v = this.views.get(id); if (!v) return;
+    v.person.visible = true;
+    v.personTarget = toBin ? ZONE_Z + 0.35 : SPAWN_Z;
+    v.onArrive = onArrive || null;
+  }
+  isPersonInZone(id) { const v = this.views.get(id); return !!v && v.person.visible && Math.abs(v.personZ - ZONE_Z) < 0.75; }
+  dropBag(id, onDone) { const v = this.views.get(id); if (!v) return; v.bag.visible = true; v.bagT = 0; v.onBag = onDone; }
+  select(id) { for (const v of this.views.values()) v.sel.visible = (v.id === id); }
+
+  /** Cập nhật hình theo trạng thái. s = {actualFill, lidOpen, warning, online, sensorOk, hand, labelHtml} */
+  apply(id, s) {
+    const v = this.views.get(id); if (!v) return;
+    v.state = s;
+    v.el.innerHTML = s.labelHtml;
+    v.el.dataset.status = s.status || '';
+  }
+
+  frame() {
+    const dt = Math.min(this.clock.getDelta(), 0.1), t = this.clock.elapsedTime;
+    for (const v of this.views.values()) {
+      const s = v.state || {};
+      // nắp quay quanh bản lề
+      const target = s.lidOpen ? -1.75 : 0;
+      v.lidAngle += (target - v.lidAngle) * Math.min(1, dt * 6);
+      v.hinge.rotation.x = v.lidAngle;
+      // mức rác
+      const fh = Math.max(0.001, (s.actualFill || 0) / 100 * (BIN_H - 0.06));
+      v.trashH += (fh - v.trashH) * Math.min(1, dt * 4);
+      v.trash.scale.y = v.trashH; v.trash.position.y = v.trashH / 2 + 0.01;
+      // LED nháy 0,5 s khi cảnh báo (giống firmware)
+      const on = s.warning && Math.floor(t * 2) % 2 === 0;
+      v.ledMat.emissive.setHex(on ? 0xff1a1a : 0x000000); v.ledLight.intensity = on ? 2.2 : 0;
+      // màu thân: xám khi mất kết nối
+      v.bodyMat.color.copy(s.online === false ? new THREE.Color(0x9aa3ae) : v.baseColor);
+      // vùng cảm biến xanh lá khi có người
+      v.zoneMat.color.setHex(s.hand ? 0x22c55e : 0x3b82f6); v.zoneMat.opacity = s.hand ? 0.35 : 0.18;
+      // người đi bộ
+      if (v.person.visible) {
+        const d = v.personTarget - v.personZ, step = 1.6 * dt;
+        if (Math.abs(d) <= step) {
+          v.personZ = v.personTarget;
+          if (v.personTarget === SPAWN_Z) v.person.visible = false;
+          const cb = v.onArrive; v.onArrive = null; if (cb) cb();
+        } else v.personZ += Math.sign(d) * step;
+        v.person.position.z = v.personZ;
+        v.person.rotation.y = d > 0 ? 0 : Math.PI;
+        const swing = Math.abs(d) > step ? Math.sin(t * 9) * 0.5 : 0;
+        v.legL.rotation.x = swing; v.legR.rotation.x = -swing;
+      }
+      // túi rác rơi vào thùng
+      if (v.bagT >= 0) {
+        v.bagT += dt;
+        const p = Math.min(1, v.bagT / 0.7);
+        v.bag.position.set(0, 1.55 - p * 1.3, ZONE_Z * (1 - p) + 0.0);
+        if (p >= 1) { v.bag.visible = false; v.bagT = -1; const cb = v.onBag; v.onBag = null; if (cb) cb(); }
+      }
+    }
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+    this.labels.render(this.scene, this.camera);
+  }
+}
+
+window.SmartBinScene = SmartBinScene;
+</script>
+<script type="module">
+// ===== mqtt_ws_client.js =====
+// =====================================================================
+// mqtt_ws_client.js - MQTT 3.1.1 CLIENT QUA WEBSOCKET (không cần thư viện)
+// Chạy trong trình duyệt (mô phỏng 3D) và trong Node.js >= 22 (kiểm thử tự động).
+// HiveMQ Cloud: wss://<cluster>.s1.eu.hivemq.cloud:8884/mqtt  (KHÔNG dùng 8883 - đó là TCP)
+// Broker dự phòng: ws://127.0.0.1:8083/mqtt (10_Cong_Cu/mini_broker.js)
+// =====================================================================
+const te = new TextEncoder();
+const td = new TextDecoder();
+
+function encLen(n) {
+  const out = [];
+  do { let d = n % 128; n = Math.floor(n / 128); if (n > 0) d |= 0x80; out.push(d); } while (n > 0);
+  return out;
+}
+function str(s) { const b = te.encode(s); return [b.length >> 8, b.length & 255, ...b]; }
+function bytes(b) { return [b.length >> 8, b.length & 255, ...b]; }
+function packet(type, flags, body) { return new Uint8Array([(type << 4) | flags, ...encLen(body.length), ...body]); }
+
+class MqttWsClient {
+  /**
+   * @param {object} o url, clientId, username, password, keepalive (s), will {topic,payload,qos,retain}
+   *                   onConnect(), onMessage(topic, text, {retain, qos}), onClose(reason), onLog(dir, text)
+   */
+  constructor(o) {
+    this.o = Object.assign({ keepalive: 30, onConnect() {}, onMessage() {}, onClose() {}, onLog() {} }, o);
+    this.ws = null; this.connected = false; this.pid = 1; this.buf = new Uint8Array(0);
+    this.pingTimer = null; this.subQueue = [];
+  }
+
+  connect() {
+    const o = this.o;
+    let ws;
+    try { ws = new WebSocket(o.url, ['mqtt']); } catch (e) { o.onClose('URL không hợp lệ: ' + e.message); return; }
+    ws.binaryType = 'arraybuffer';
+    this.ws = ws;
+    ws.onopen = () => {
+      let flags = 0x02;                                       // clean session
+      const pl = [...str(o.clientId)];
+      if (o.will) {
+        flags |= 0x04 | ((o.will.qos || 0) << 3) | (o.will.retain ? 0x20 : 0);
+        pl.push(...str(o.will.topic), ...bytes(te.encode(o.will.payload)));
+      }
+      if (o.username) { flags |= 0x80; pl.push(...str(o.username)); }
+      if (o.password) { flags |= 0x40; pl.push(...str(o.password)); }
+      const vh = [...str('MQTT'), 4, flags, o.keepalive >> 8, o.keepalive & 255];
+      this._send(packet(1, 0, [...vh, ...pl]));
+    };
+    ws.onmessage = ev => this._feed(new Uint8Array(ev.data));
+    ws.onerror = () => {};
+    ws.onclose = ev => {
+      const was = this.connected;
+      this.connected = false;
+      clearInterval(this.pingTimer);
+      o.onClose(was ? 'mất kết nối' : ('không kết nối được (mã ' + ev.code + ')'));
+    };
+  }
+
+  _send(p) { if (this.ws && this.ws.readyState === 1) this.ws.send(p); }
+
+  publish(topic, payload, opt = {}) {
+    if (!this.connected) return false;
+    const qos = opt.qos ? 1 : 0;
+    const body = [...str(topic)];
+    if (qos) { body.push(this.pid >> 8, this.pid & 255); this.pid = this.pid % 65535 + 1; }
+    body.push(...te.encode(typeof payload === 'string' ? payload : JSON.stringify(payload)));
+    this._send(packet(3, (qos << 1) | (opt.retain ? 1 : 0), body));
+    this.o.onLog('out', topic + '  ' + (typeof payload === 'string' ? payload : JSON.stringify(payload)));
+    return true;
+  }
+
+  subscribe(filter, qos = 1) {
+    if (!this.connected) { this.subQueue.push([filter, qos]); return; }
+    const id = this.pid; this.pid = this.pid % 65535 + 1;
+    this._send(packet(8, 2, [id >> 8, id & 255, ...str(filter), qos ? 1 : 0]));
+  }
+
+  /** force = true: đóng socket KHÔNG gửi DISCONNECT -> broker phát Last Will (giống ESP32 mất điện) */
+  end(force = false) {
+    clearInterval(this.pingTimer);
+    if (!this.ws) return;
+    if (!force) this._send(new Uint8Array([0xE0, 0]));
+    try { this.ws.close(); } catch (e) { /* bỏ qua */ }
+  }
+
+  _feed(chunk) {
+    const b = new Uint8Array(this.buf.length + chunk.length);
+    b.set(this.buf); b.set(chunk, this.buf.length); this.buf = b;
+    for (;;) {
+      if (this.buf.length < 2) return;
+      let mult = 1, len = 0, i = 1, byte;
+      do { if (i >= this.buf.length) return; byte = this.buf[i++]; len += (byte & 127) * mult; mult *= 128; } while (byte & 128);
+      if (this.buf.length < i + len) return;
+      const h = this.buf[0], body = this.buf.slice(i, i + len);
+      this.buf = this.buf.slice(i + len);
+      this._handle(h >> 4, h & 15, body);
+    }
+  }
+
+  _handle(type, flags, b) {
+    if (type === 2) {                                           // CONNACK
+      if (b[1] !== 0) {
+        const why = { 1: 'sai phiên bản giao thức', 2: 'client id bị từ chối', 3: 'broker không sẵn sàng',
+                      4: 'sai username/password', 5: 'không có quyền' }[b[1]] || ('mã ' + b[1]);
+        this.o.onClose('broker từ chối: ' + why);
+        this.end(true);
+        return;
+      }
+      this.connected = true;
+      this.pingTimer = setInterval(() => this._send(new Uint8Array([0xC0, 0])), this.o.keepalive * 500);
+      const q = this.subQueue; this.subQueue = [];
+      q.forEach(([f, qos]) => this.subscribe(f, qos));
+      this.o.onConnect();
+    } else if (type === 3) {                                    // PUBLISH
+      const qos = (flags >> 1) & 3, retain = !!(flags & 1);
+      const tl = (b[0] << 8) | b[1];
+      const topic = td.decode(b.slice(2, 2 + tl));
+      let o = 2 + tl;
+      if (qos > 0) { const p1 = b[o], p2 = b[o + 1]; o += 2; this._send(packet(4, 0, [p1, p2])); }
+      const text = td.decode(b.slice(o));
+      this.o.onLog('in', topic + '  ' + text);
+      this.o.onMessage(topic, text, { retain, qos });
+    }
+    // PUBACK, SUBACK, PINGRESP: không cần xử lý thêm
+  }
+}
+
+// ===== bin_sim.js =====
+// =====================================================================
+// bin_sim.js - LOGIC MỘT THÙNG RÁC MÔ PHỎNG (không phụ thuộc đồ họa)
+// Cùng thuật toán, cùng tham số với firmware ESP32 (config.h + smartbin_logic.h)
+// để dữ liệu thùng 3D và thùng thật có ý nghĩa giống hệt nhau.
+// =====================================================================
+const CFG = {
+  LID_HOLD_MS: 3000,        // hết người 3 s -> đóng nắp
+  REMOTE_OPEN_MS: 10000,    // lệnh open_lid giữ nắp mở 10 s
+  LEVEL_SETTLE_MS: 1000,    // nắp đóng yên 1 s mới đo mức rác (cảm biến gắn dưới nắp)
+  LEVEL_SENSE_MS: 1000,
+  LEVEL_EMPTY_CM: 40.0,
+  LEVEL_FULL_CM: 5.0,
+  WARN_ON_PERCENT: 90,
+  WARN_OFF_PERCENT: 80,
+  TELEMETRY_MS: 10000,      // heartbeat
+  MIN_PUBLISH_GAP_MS: 1000,
+  FILL_REPORT_STEP: 5,
+  FW: 'sim3d-1.0'
+};
+
+const fillToDistance = f => Math.round((CFG.LEVEL_EMPTY_CM - f / 100 * (CFG.LEVEL_EMPTY_CM - CFG.LEVEL_FULL_CM)) * 10) / 10;
+function computeFillPercent(d) {
+  const pct = (CFG.LEVEL_EMPTY_CM - d) / (CFG.LEVEL_EMPTY_CM - CFG.LEVEL_FULL_CM) * 100;
+  return Math.round(Math.max(0, Math.min(100, pct)));
+}
+
+// Tách lệnh: "ping" hoặc {"cmd":"open_lid","req_id":"..."} (giống sb::parseCommand)
+function parseCommand(text) {
+  const t = String(text || '').trim();
+  if (!t) return null;
+  if (t[0] === '{') {
+    try { const o = JSON.parse(t); return typeof o.cmd === 'string' && o.cmd ? { cmd: o.cmd, req_id: String(o.req_id || '') } : null; }
+    catch (e) { return null; }
+  }
+  return { cmd: t.split(/\s+/)[0], req_id: '' };
+}
+
+class BinSim {
+  constructor(id, now = Date.now()) {
+    this.id = id;
+    this.actualFill = 0;            // lượng rác THỰC trong thùng (0..100)
+    this.measuredFill = null;       // % do "cảm biến" đo được (null = chưa đo)
+    this.distanceCm = null;
+    this.lidOpen = false;
+    this.hand = false;
+    this.lastHandMs = 0;
+    this.lidChangedMs = now - 5000;
+    this.remoteHold = false; this.remoteUntil = 0;
+    this.warning = false;
+    this.sensorOk = true;
+    this.seq = 0;
+    this.startMs = now;
+    this.lastSense = 0; this.lastPublish = 0; this.lastTelemetry = now;
+    this.lastReportedFill = -100;
+    this.pending = true;            // gửi telemetry ngay khi kết nối
+    this.events = [];               // nhật ký sự kiện cho giao diện
+  }
+
+  _event(text) { this.events.push(text); if (this.events.length > 50) this.events.shift(); }
+
+  // ---- Đầu vào từ môi trường 3D ----
+  setHand(present, now = Date.now()) {
+    if (present === this.hand) return;
+    this.hand = present;
+    if (present) this.lastHandMs = now;
+    this._event(present ? 'Phát hiện người dùng trong vùng cảm biến' : 'Người dùng rời vùng cảm biến');
+    this.pending = true;
+  }
+  addTrash(pct) { this.actualFill = Math.max(0, Math.min(100, this.actualFill + pct)); }
+  setActualFill(pct) { this.actualFill = Math.max(0, Math.min(100, Math.round(pct))); }
+  collect() { this.actualFill = 0; this._event('Lao công đã thu gom (rác = 0%)'); }
+  setSensorFault(fault) {
+    this.sensorOk = !fault; this.pending = true;
+    this._event(fault ? 'Giả lập lỗi cảm biến mức rác' : 'Cảm biến mức rác hoạt động lại');
+  }
+
+  // Nút "Open Lid" / "Close Lid" trên giao diện mô phỏng (thao tác tại chỗ)
+  manualOpen(now = Date.now()) { this.remoteHold = true; this.remoteUntil = now + CFG.REMOTE_OPEN_MS; this._openLid(now, 'nút Open Lid, giữ 10 s'); }
+  manualClose(now = Date.now()) {
+    if (this.hand) { this._event('Không đóng: còn người trước cảm biến'); return false; }
+    this.remoteHold = false; this.lastHandMs = now - CFG.LID_HOLD_MS; this._closeLid(now, 'nút Close Lid'); return true;
+  }
+
+  _openLid(now, why) { if (!this.lidOpen) { this.lidOpen = true; this.lidChangedMs = now; this.pending = true; this._event('Mở nắp (' + why + ')'); } }
+  _closeLid(now, why) { if (this.lidOpen) { this.lidOpen = false; this.lidChangedMs = now; this.pending = true; this._event('Đóng nắp (' + why + ')'); } }
+
+  // ---- Vòng lặp: gọi liên tục (mỗi khung hình) ----
+  tick(now = Date.now()) {
+    // (1) Nắp - giống sb::LidController
+    if (this.remoteHold && now >= this.remoteUntil) { this.remoteHold = false; this.lastHandMs = Math.min(this.lastHandMs, now - CFG.LID_HOLD_MS); }
+    if (this.hand) { this.lastHandMs = now; this._openLid(now, 'có người'); }
+    else if (this.lidOpen && !this.remoteHold && now - this.lastHandMs >= CFG.LID_HOLD_MS) this._closeLid(now, 'hết người 3 s');
+
+    // (2) Mức rác: chỉ đo khi nắp đã đóng yên
+    if (now - this.lastSense >= CFG.LEVEL_SENSE_MS) {
+      this.lastSense = now;
+      if (!this.lidOpen && now - this.lidChangedMs >= CFG.LEVEL_SETTLE_MS && this.sensorOk) {
+        this.distanceCm = fillToDistance(this.actualFill);
+        this.measuredFill = computeFillPercent(this.distanceCm);
+        const prev = this.warning;
+        if (!this.warning && this.measuredFill >= CFG.WARN_ON_PERCENT) this.warning = true;
+        else if (this.warning && this.measuredFill < CFG.WARN_OFF_PERCENT) this.warning = false;
+        if (prev !== this.warning) { this.pending = true; this._event(this.warning ? 'CẢNH BÁO ĐẦY ≥ 90% (LED + buzzer)' : 'Hết cảnh báo (< 80%)'); }
+        if (Math.abs(this.measuredFill - this.lastReportedFill) >= CFG.FILL_REPORT_STEP) this.pending = true;
+      }
+    }
+  }
+
+  /** Trả về lý do cần gửi telemetry ('change' | 'periodic') hoặc null */
+  due(now = Date.now()) {
+    if (this.pending && now - this.lastPublish >= CFG.MIN_PUBLISH_GAP_MS) return 'change';
+    if (now - this.lastTelemetry >= CFG.TELEMETRY_MS) return 'periodic';
+    return null;
+  }
+
+  telemetry(now = Date.now()) {
+    this.seq++;
+    this.lastPublish = now; this.lastTelemetry = now; this.pending = false;
+    if (this.measuredFill !== null) this.lastReportedFill = this.measuredFill;
+    return {
+      bin_id: this.id,
+      fill_level: this.measuredFill,
+      distance_cm: this.distanceCm,
+      lid_status: this.lidOpen ? 'open' : 'closed',
+      hand_detected: this.hand,
+      warning: this.warning,
+      sensor_ok: this.sensorOk,
+      rssi: null,                       // thùng mô phỏng không có Wi-Fi thật
+      uptime_s: Math.floor((now - this.startMs) / 1000),
+      ts: Math.floor(now / 1000),
+      seq: this.seq,
+      fw: CFG.FW,
+      source: 'sim3d',
+      simulated: true
+    };
+  }
+
+  /** Xử lý lệnh từ Dashboard. Trả về {response, sendTelemetry} */
+  handleCommand(text, now = Date.now()) {
+    const c = parseCommand(text);
+    const resp = (cmd, req, ok, detail) => ({ bin_id: this.id, req_id: req, cmd, ok, detail });
+    if (!c) return { response: resp('?', '', false, 'payload khong hop le'), sendTelemetry: false };
+    this._event('Nhận lệnh từ Dashboard: ' + c.cmd);
+    switch (c.cmd) {
+      case 'ping': return { response: resp(c.cmd, c.req_id, true, 'pong'), sendTelemetry: true };
+      case 'open_lid':
+        this.remoteHold = true; this.remoteUntil = now + CFG.REMOTE_OPEN_MS;
+        this._openLid(now, 'lệnh từ Dashboard, giữ 10 s');
+        return { response: resp(c.cmd, c.req_id, true, 'nap mo 10 s'), sendTelemetry: false };
+      case 'close_lid':
+        if (this.hand) return { response: resp(c.cmd, c.req_id, false, 'co nguoi truoc cam bien - khong dong'), sendTelemetry: false };
+        this.remoteHold = false; this.lastHandMs = now - CFG.LID_HOLD_MS;
+        this._closeLid(now, 'lệnh từ Dashboard');
+        return { response: resp(c.cmd, c.req_id, true, 'nap da dong'), sendTelemetry: false };
+      default:
+        return { response: resp(c.cmd, c.req_id, false, 'lenh khong ho tro'), sendTelemetry: false };
+    }
+  }
+}
+
+// ===== network.js =====
+// =====================================================================
+// network.js - NỐI THÙNG MÔ PHỎNG VỚI MQTT BROKER
+// Mỗi thùng 3D là MỘT MQTT client riêng (giống mỗi thùng thật là một ESP32):
+//   - Last Will "offline" trên smartbin/<id>/availability (retained, QoS 1)
+//   - publish smartbin/<id>/telemetry (JSON, retained)
+//   - subscribe CHỈ smartbin/<id>/cmd của chính nó -> không thể tạo vòng lặp lệnh
+//   - publish smartbin/<id>/response khi xử lý lệnh
+// Observer: client chỉ-đọc, theo dõi thùng KHÁC (ESP32 thật / Wokwi) để hiển thị
+//           "bản sao số" (digital twin) trong cảnh 3D.
+// =====================================================================
+
+const TOPIC_ROOT = 'smartbin';
+const rnd = () => Math.random().toString(16).slice(2, 8);
+
+class BinNode {
+  constructor(sim, conn, hooks = {}) {
+    this.sim = sim; this.conn = conn;
+    this.hooks = Object.assign({ onStatus() {}, onLog() {} }, hooks);
+    this.client = null; this.online = false; this.wantOnline = false;
+    this.t = suffix => `${TOPIC_ROOT}/${sim.id}/${suffix}`;
+  }
+
+  connect() {
+    this.wantOnline = true;
+    if (this.client) this.client.end(true);
+    const c = new MqttWsClient({
+      url: this.conn.url, username: this.conn.username, password: this.conn.password,
+      clientId: `sim3d-${this.sim.id}-${rnd()}`, keepalive: 15,
+      will: { topic: this.t('availability'), payload: 'offline', qos: 1, retain: true },
+      onConnect: () => {
+        this.online = true;
+        c.publish(this.t('availability'), 'online', { qos: 1, retain: true });
+        c.subscribe(this.t('cmd'), 1);
+        this.sim.pending = true;
+        this.hooks.onStatus(this, 'online', 'đã kết nối broker');
+      },
+      onMessage: (topic, text) => this._onCmd(text),
+      onClose: reason => {
+        const was = this.online; this.online = false;
+        this.hooks.onStatus(this, 'offline', reason);
+        // tự kết nối lại sau 5 s (giống ESP32), trừ khi người dùng bấm "Mất kết nối"
+        if (this.wantOnline && this.client === c) setTimeout(() => { if (this.wantOnline && this.client === c) this.connect(); }, was ? 2000 : 5000);
+      },
+      onLog: (dir, text) => this.hooks.onLog(this.sim.id, dir, text)
+    });
+    this.client = c;
+    c.connect();
+  }
+
+  /** Giả lập mất điện / mất mạng: ngắt đột ngột, KHÔNG gửi DISCONNECT -> broker phát Last Will */
+  dropConnection() {
+    this.wantOnline = false;
+    if (this.client) this.client.end(true);
+    this.online = false;
+    this.hooks.onStatus(this, 'offline', 'giả lập mất kết nối (broker sẽ phát Last Will "offline")');
+  }
+
+  step(now = Date.now()) {
+    this.sim.tick(now);
+    if (!this.online) return;
+    const why = this.sim.due(now);
+    if (why) this._publishTelemetry(why, now);
+  }
+
+  _publishTelemetry(why, now = Date.now()) {
+    const t = this.sim.telemetry(now);
+    this.client.publish(this.t('telemetry'), JSON.stringify(t), { qos: 0, retain: true });
+    this.hooks.onStatus(this, 'sent', why);
+    return t;
+  }
+
+  _onCmd(text) {
+    const r = this.sim.handleCommand(text);
+    if (r.sendTelemetry) this._publishTelemetry('ping');
+    this.client.publish(this.t('response'), JSON.stringify(r.response), { qos: 1, retain: false });
+  }
+}
+
+/** Client chỉ-đọc: nhận telemetry/availability của mọi thùng để vẽ digital twin */
+class Observer {
+  constructor(conn, onData, onLog = () => {}) { this.conn = conn; this.onData = onData; this.onLog = onLog; this.client = null; }
+  connect() {
+    const c = new MqttWsClient({
+      url: this.conn.url, username: this.conn.username, password: this.conn.password,
+      clientId: `sim3d-observer-${rnd()}`, keepalive: 30,
+      onConnect: () => {
+        c.subscribe(`${TOPIC_ROOT}/+/telemetry`, 0);
+        c.subscribe(`${TOPIC_ROOT}/+/availability`, 1);
+      },
+      onMessage: (topic, text, meta) => {
+        const [, id, kind] = topic.split('/');
+        if (kind === 'telemetry') { try { this.onData(id, 'telemetry', JSON.parse(text), meta); } catch (e) { /* bỏ qua JSON lỗi */ } }
+        else if (kind === 'availability') this.onData(id, 'availability', text.trim(), meta);
+      },
+      onClose: () => { if (this.client === c) setTimeout(() => { if (this.client === c) this.connect(); }, 5000); }
+    });
+    this.client = c; c.connect();
+  }
+  stop() { const c = this.client; this.client = null; if (c) c.end(false); }
+}
+
+// ===== app.js =====
+// =====================================================================
+// app.js - GIAO DIỆN ĐIỀU KHIỂN MÔ PHỎNG 3D + KẾT NỐI MQTT
+// =====================================================================
+
+
+const SIM_BINS = [
+  { id: 'BIN001', color: 0x16a34a, x: -3 },   // xanh lá
+  { id: 'BIN002', color: 0x2563eb, x: 0 },    // xanh dương
+  { id: 'BIN003', color: 0xea580c, x: 3 }     // cam
+];
+const TWIN_COLOR = 0x7c3aed;                  // tím: bản sao ESP32 thật / Wokwi
+const STALE_MS = 30000;
+const PRESETS = {
+  hivemq: 'wss://YOUR-CLUSTER.s1.eu.hivemq.cloud:8884/mqtt',
+  local: 'ws://127.0.0.1:8083/mqtt'
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------------------------------------------------------------- lưu cấu hình (chỉ trên máy này)
+const store = {
+  get() { try { return JSON.parse(localStorage.getItem('smartbin3d.conn') || 'null'); } catch (e) { return null; } },
+  set(v) { try { localStorage.setItem('smartbin3d.conn', JSON.stringify(v)); } catch (e) { /* bỏ qua */ } },
+  clear() { try { localStorage.removeItem('smartbin3d.conn'); } catch (e) { /* bỏ qua */ } }
+};
+
+// ---------------------------------------------------------------- cảnh thay thế khi không tải được Three.js
+class NullScene {
+  constructor(container) {
+    this.v = new Map();
+    container.innerHTML = '<div class="no3d">Không tải được thư viện Three.js (cần Internet tới cdn.jsdelivr.net).<br>' +
+      'Mô phỏng vẫn chạy đầy đủ logic và MQTT, chỉ không vẽ hình 3D.</div>';
+  }
+  addBin(id) { this.v.set(id, { inZone: false }); }
+  walk(id, toBin, cb) { setTimeout(() => { this.v.get(id).inZone = toBin; if (cb) cb(); }, 1400); }
+  isPersonInZone(id) { return !!(this.v.get(id) || {}).inZone; }
+  dropBag(id, cb) { setTimeout(cb, 700); }
+  select() {} apply() {} frame() {} resize() {}
+}
+
+// ---------------------------------------------------------------- trạng thái ứng dụng
+const app = {
+  scene: null, conn: null, sims: new Map(), twins: new Map(), observer: null,
+  selected: 'BIN001', busy: new Set(), log: [], sound: false, audio: null
+};
+window.smartbin = app;                        // để kiểm thử tự động / gỡ lỗi trên Console
+
+function statusOf(b) {
+  if (!b.online) return ['offline', 'Mất kết nối'];
+  if (b.warning || (b.fill ?? -1) >= 90) return ['full', 'Đầy – cần thu gom'];
+  if (!b.sensorOk) return ['sensor', 'Lỗi cảm biến'];
+  return ['normal', 'Bình thường'];
+}
+function labelHtml(id, b, tag) {
+  const [cls, txt] = statusOf(b);
+  return `<b>${esc(id)}</b> <span class="tag">${tag}</span><br>` +
+    `${b.fill === null || b.fill === undefined ? '—' : b.fill + '%'} · nắp ${b.lidOpen ? 'MỞ' : 'đóng'}<br><span class="st ${cls}">${txt}</span>`;
+}
+
+function addLog(id, dir, text) {
+  const t = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+  app.log.push({ t, id, dir, text: text.length > 220 ? text.slice(0, 220) + '…' : text });
+  if (app.log.length > 80) app.log.shift();
+  app.logDirty = true;
+}
+
+// ---------------------------------------------------------------- kết nối
+function readConnForm() {
+  return { url: $('#url').value.trim(), username: $('#user').value.trim(), password: $('#pass').value };
+}
+function connectAll() {
+  const conn = readConnForm();
+  if (!/^wss?:\/\//.test(conn.url)) { alert('URL phải bắt đầu bằng ws:// hoặc wss:// (HiveMQ Cloud: wss://...:8884/mqtt)'); return; }
+  if (/:8883(\/|$)/.test(conn.url)) { alert('Cổng 8883 là MQTT TCP, trình duyệt không dùng được. HiveMQ Cloud WebSocket dùng cổng 8884, đường dẫn /mqtt.'); return; }
+  app.conn = conn;
+  if ($('#remember').checked) store.set({ url: conn.url, username: conn.username, password: conn.password });
+  else store.set({ url: conn.url, username: conn.username });       // không lưu mật khẩu nếu không chọn
+  for (const s of app.sims.values()) { s.node.conn = conn; s.node.connect(); }
+  if (app.observer) app.observer.stop();
+  app.observer = new Observer(conn, onObserved);
+  app.observer.connect();
+  addLog('*', 'sys', 'Kết nối tới ' + conn.url);
+}
+function disconnectAll() {
+  for (const s of app.sims.values()) { s.node.wantOnline = false; if (s.node.client) s.node.client.end(false); s.node.online = false; }
+  if (app.observer) { app.observer.stop(); app.observer = null; }
+  addLog('*', 'sys', 'Đã ngắt kết nối (DISCONNECT sạch, availability giữ "online" cuối cùng)');
+}
+
+// Dữ liệu thùng KHÁC (ESP32 thật / Wokwi) -> digital twin
+function onObserved(id, kind, data) {
+  if (app.sims.has(id)) return;                    // thùng 3D của chính trang này
+  let tw = app.twins.get(id);
+  if (!tw) {
+    if (app.twins.size >= 3) return;
+    const x = 6 + app.twins.size * 3;
+    app.scene.addBin(id, x, TWIN_COLOR, 'twin');
+    tw = { id, tele: null, avail: 'unknown', lastSeen: 0 };
+    app.twins.set(id, tw);
+    addLog(id, 'sys', 'Phát hiện thiết bị ngoài mô phỏng -> tạo bản sao số (digital twin)');
+    renderBinList();
+  }
+  if (kind === 'telemetry') { tw.tele = data; tw.lastSeen = Date.now(); }
+  else { tw.avail = data; if (data === 'online') tw.lastSeen = Date.now(); }
+}
+
+// ---------------------------------------------------------------- thao tác trên thùng 3D
+function sel() { return app.sims.get(app.selected); }
+function guard(fn) {
+  return () => {
+    const s = sel();
+    if (!s) { addLog('*', 'sys', 'Thùng đang chọn là bản sao thiết bị thật: chỉ xem, không điều khiển được từ mô phỏng'); return; }
+    fn(s);
+  };
+}
+const actions = {
+  approach: guard(s => {
+    if (app.busy.has(s.id)) return;
+    app.busy.add(s.id);
+    app.scene.walk(s.id, true, () => setTimeout(() => app.scene.walk(s.id, false, () => app.busy.delete(s.id)), 2500));
+  }),
+  addTrash: guard(s => {
+    if (app.busy.has(s.id)) return;
+    app.busy.add(s.id);
+    app.scene.walk(s.id, true, () => setTimeout(() => app.scene.dropBag(s.id, () => {
+      s.sim.addTrash(10);
+      s.sim._event('Bỏ rác: +10% (rác thực ' + s.sim.actualFill + '%)');
+      setTimeout(() => app.scene.walk(s.id, false, () => app.busy.delete(s.id)), 500);
+    }), 600));
+  }),
+  openLid: guard(s => s.sim.manualOpen()),
+  closeLid: guard(s => s.sim.manualClose()),
+  reset: guard(s => { s.sim.collect(); }),
+  full: guard(s => { s.sim.setActualFill(95); s.sim._event('Giả lập đầy: rác thực 95%'); }),
+  offline: guard(s => {
+    if (s.node.wantOnline) s.node.dropConnection();
+    else if (app.conn) { s.node.conn = app.conn; s.node.connect(); }
+  }),
+  sensor: guard(s => s.sim.setSensorFault(s.sim.sensorOk))
+};
+
+// ---------------------------------------------------------------- giao diện
+function viewModel(id) {
+  const s = app.sims.get(id);
+  if (s) return {
+    kind: 'sim', fill: s.sim.measuredFill, actual: s.sim.actualFill, dist: s.sim.distanceCm, lidOpen: s.sim.lidOpen,
+    warning: s.sim.warning, online: s.node.online, sensorOk: s.sim.sensorOk, hand: s.sim.hand, seq: s.sim.seq,
+    lastPub: s.sim.lastPublish
+  };
+  const tw = app.twins.get(id); if (!tw) return null;
+  const t = tw.tele || {};
+  const stale = Date.now() - (tw.lastSeen || 0) > STALE_MS;
+  return {
+    kind: 'twin', fill: typeof t.fill_level === 'number' ? t.fill_level : null, actual: typeof t.fill_level === 'number' ? t.fill_level : 0,
+    dist: t.distance_cm, lidOpen: t.lid_status === 'open', warning: t.warning === true,
+    online: tw.avail !== 'offline' && !stale, sensorOk: t.sensor_ok !== false, hand: t.hand_detected === true,
+    seq: t.seq, lastPub: tw.lastSeen, source: t.source || '?'
+  };
+}
+
+function renderBinList() {
+  const ids = [...app.sims.keys(), ...app.twins.keys()];
+  $('#bins').innerHTML = ids.map(id => {
+    const b = viewModel(id); const [cls, txt] = statusOf(b);
+    const tag = b.kind === 'sim' ? '3D' : (b.source === 'wokwi' ? 'Wokwi' : 'ESP32');
+    return `<button class="bin ${id === app.selected ? 'on' : ''}" data-id="${esc(id)}"><b>${esc(id)}</b> <span class="tag">${tag}</span>` +
+      `<span class="pct">${b.fill === null ? '—' : b.fill + '%'}</span><span class="st ${cls}">${txt}</span></button>`;
+  }).join('');
+  document.querySelectorAll('#bins .bin').forEach(el => el.onclick = () => choose(el.dataset.id));
+}
+function choose(id) { app.selected = id; app.scene.select(id); renderBinList(); renderInfo(); }
+
+function renderInfo() {
+  const b = viewModel(app.selected); if (!b) return;
+  const [cls, txt] = statusOf(b);
+  const t = b.lastPub ? new Date(b.lastPub).toLocaleTimeString('vi-VN', { hour12: false }) : '—';
+  $('#info').innerHTML = `
+    <tr><th>Mã thùng</th><td><b>${esc(app.selected)}</b> (${b.kind === 'sim' ? 'thùng mô phỏng 3D' : 'bản sao thiết bị thật – chỉ xem'})</td></tr>
+    <tr><th>Mức đầy đo được</th><td>${b.fill === null ? '— (chưa đo)' : b.fill + '%'}${b.kind === 'sim' ? ` <span class="muted">· rác thực ${b.actual}%</span>` : ''}</td></tr>
+    <tr><th>Khoảng cách cảm biến</th><td>${b.dist === null || b.dist === undefined ? '—' : b.dist + ' cm'}</td></tr>
+    <tr><th>Nắp</th><td>${b.lidOpen ? 'MỞ' : 'Đóng'}</td></tr>
+    <tr><th>Phát hiện người</th><td>${b.hand ? 'Có' : 'Không'}</td></tr>
+    <tr><th>Cảnh báo (LED + buzzer)</th><td>${b.warning ? '<span class="st full">BẬT</span>' : 'Tắt'}</td></tr>
+    <tr><th>Cảm biến mức rác</th><td>${b.sensorOk ? 'OK' : '<span class="st sensor">LỖI</span>'}</td></tr>
+    <tr><th>Kết nối MQTT</th><td>${b.online ? '<span class="st normal">online</span>' : '<span class="st offline">offline</span>'}</td></tr>
+    <tr><th>Trạng thái</th><td><span class="st ${cls}">${txt}</span></td></tr>
+    <tr><th>Gói gần nhất</th><td>seq ${b.seq ?? '—'} lúc ${t}</td></tr>`;
+  const isSim = b.kind === 'sim';
+  document.querySelectorAll('[data-act]').forEach(el => { el.disabled = !isSim; });
+  if (isSim) {
+    const s = sel();
+    $('#btn-offline').textContent = s.node.wantOnline ? 'Simulate Offline' : 'Reconnect';
+    $('#btn-sensor').textContent = s.sim.sensorOk ? 'Lỗi cảm biến' : 'Sửa cảm biến';
+    if (document.activeElement !== $('#fill')) { $('#fill').value = s.sim.actualFill; $('#fillv').textContent = s.sim.actualFill + '%'; }
+    $('#events').innerHTML = s.sim.events.slice(-8).reverse().map(e => `<li>${esc(e)}</li>`).join('');
+  } else $('#events').innerHTML = '<li>Bản sao số: hiển thị theo telemetry nhận từ broker.</li>';
+}
+
+function renderLog() {
+  if (!app.logDirty) return; app.logDirty = false;
+  $('#log').innerHTML = app.log.slice().reverse().map(l =>
+    `<div class="l ${l.dir}"><span>${l.t}</span> <b>${l.dir === 'out' ? '▲ gửi' : l.dir === 'in' ? '▼ nhận' : '•'}</b> ${esc(l.text)}</div>`).join('');
+}
+function renderConn() {
+  const n = [...app.sims.values()].filter(s => s.node.online).length;
+  $('#connstate').innerHTML = n ? `<span class="st normal">${n}/3 thùng đã kết nối</span>` : '<span class="st offline">chưa kết nối</span>';
+}
+
+function beep() {
+  try {
+    app.audio = app.audio || new AudioContext();
+    const o = app.audio.createOscillator(), g = app.audio.createGain();
+    o.frequency.value = 2300; g.gain.value = 0.05; o.connect(g); g.connect(app.audio.destination);
+    o.start(); o.stop(app.audio.currentTime + 0.2);
+  } catch (e) { /* trình duyệt chặn âm thanh */ }
+}
+
+// ---------------------------------------------------------------- vòng lặp
+// Logic + MQTT chạy bằng setInterval (vẫn chạy khi tab bị che, ~1 lần/giây);
+// hình 3D vẽ bằng requestAnimationFrame (chỉ khi tab đang hiển thị).
+let lastUi = 0, lastBeep = 0;
+function simStep() {
+  const now = Date.now();
+  for (const s of app.sims.values()) {
+    s.sim.setHand(app.scene.isPersonInZone(s.id), now);
+    s.node.step(now);
+    const b = viewModel(s.id);
+    app.scene.apply(s.id, { actualFill: s.sim.actualFill, lidOpen: b.lidOpen, warning: b.warning, online: b.online, hand: b.hand,
+      status: statusOf(b)[0], labelHtml: labelHtml(s.id, b, '3D') });
+  }
+  for (const id of app.twins.keys()) {
+    const b = viewModel(id);
+    app.scene.apply(id, { actualFill: b.actual, lidOpen: b.lidOpen, warning: b.warning, online: b.online, hand: b.hand,
+      status: statusOf(b)[0], labelHtml: labelHtml(id, b, b.source === 'wokwi' ? 'Wokwi' : 'ESP32') });
+  }
+  if (now - lastUi > 300) { lastUi = now; renderBinList(); renderInfo(); renderLog(); renderConn(); }
+  if (app.sound && now - lastBeep > 2000 && [...app.sims.values()].some(s => s.sim.warning)) { lastBeep = now; beep(); }
+}
+function renderLoop() { app.scene.frame(); requestAnimationFrame(renderLoop); }
+
+// ---------------------------------------------------------------- khởi động
+async function start() {
+  const saved = store.get();
+  const servedByNodeRed = location.protocol.startsWith('http') && /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+  $('#url').value = (saved && saved.url) || (servedByNodeRed ? PRESETS.local : PRESETS.hivemq);
+  $('#user').value = (saved && saved.username) || '';
+  $('#pass').value = (saved && saved.password) || '';
+  $('#remember').checked = !!(saved && saved.password);
+  $('#preset').onchange = e => { if (PRESETS[e.target.value]) $('#url').value = PRESETS[e.target.value]; };
+  $('#btn-connect').onclick = connectAll;
+  $('#btn-disconnect').onclick = disconnectAll;
+  $('#btn-forget').onclick = () => { store.clear(); $('#pass').value = ''; $('#remember').checked = false; addLog('*', 'sys', 'Đã xóa thông tin đăng nhập đã lưu'); };
+  $('#sound').onchange = e => { app.sound = e.target.checked; };
+  document.querySelectorAll('[data-act]').forEach(el => { if (actions[el.dataset.act]) el.onclick = actions[el.dataset.act]; });
+  $('#fill').oninput = e => { $('#fillv').textContent = e.target.value + '%'; };
+  $('#fill').onchange = e => { const s = sel(); if (s) { s.sim.setActualFill(+e.target.value); s.sim._event('Đặt mức rác thực = ' + e.target.value + '%'); } };
+
+  // Chờ module Three.js (nạp từ CDN) tối đa 8 s
+  const SceneClass = await new Promise(res => {
+    if (window.SmartBinScene) return res(window.SmartBinScene);
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      if (window.SmartBinScene) { clearInterval(iv); res(window.SmartBinScene); }
+      else if (Date.now() - t0 > 8000) { clearInterval(iv); res(null); }
+    }, 100);
+  });
+  const container = $('#view');
+  app.scene = SceneClass ? new SceneClass(container, choose) : new NullScene(container);
+  app.has3d = !!SceneClass;
+
+  for (const b of SIM_BINS) {
+    const sim = new BinSim(b.id);
+    sim.setActualFill({ BIN001: 20, BIN002: 45, BIN003: 70 }[b.id]);    // mức rác ban đầu khác nhau
+    const node = new BinNode(sim, null, {
+      onStatus: (n, st, why) => { if (st !== 'sent') addLog(n.sim.id, 'sys', `${n.sim.id}: ${st} – ${why}`); },
+      onLog: (id, dir, text) => addLog(id, dir, text)
+    });
+    app.sims.set(b.id, { id: b.id, sim, node });
+    app.scene.addBin(b.id, b.x, b.color, 'sim');
+  }
+  choose('BIN001');
+  addLog('*', 'sys', `Sẵn sàng. Ngưỡng đầy ${CFG.WARN_ON_PERCENT}% (tắt < ${CFG.WARN_OFF_PERCENT}%), đóng nắp sau ${CFG.LID_HOLD_MS / 1000} s không có người.`);
+  if (new URLSearchParams(location.search).has('autoconnect') || (saved && saved.password && saved.url)) connectAll();
+  setInterval(simStep, 100);
+  requestAnimationFrame(renderLoop);
+}
+start();
+
+</script>
+</body>
+</html>
