@@ -38,6 +38,7 @@ export const DEFAULT_CONFIG = {
   fullDistanceCm: 5,
   medianWindowSize: 5,
   sampleIntervalMs: 200,
+  levelSampleIntervalMs: 1000,
   fillReportStep: 5,
   remoteOpenHoldMs: 10000,
 

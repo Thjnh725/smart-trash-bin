@@ -1,5 +1,7 @@
 # Smart Trash Bin 3D — Mô hình tương tác IoT (Three.js + MQTT)
 
+Để kết nối với server IoT v5 dùng xác thực và lịch sử MySQL, xem [Hướng dẫn demo v5](../HUONG_DAN_DEMO.md). Cấu hình MQTT cũ vẫn dùng được với luồng Node-RED cũ khi để trống mật khẩu thiết bị.
+
 ## 1. Tóm tắt kiến trúc dự án & Phần tái sử dụng
 
 Sau khi đọc toàn bộ dự án gốc (`README_Smart_Trash_Bin.md`, `readme.md`, `03_Firmware_ESP32`, `04_Dashboard_NodeRED`, `09_Mo_Phong_3D`, `10_Cong_Cu/mini_broker.js`, `12_Demo_Wokwi_74HC595`), kiến trúc hệ thống hiện tại gồm:
@@ -144,7 +146,7 @@ flowchart LR
    - Bấm **Làm đầy 95%** → thanh 8 LED sáng đủ `8/8` (`6 xanh + 2 đỏ`), LED đỏ cảnh báo và vòng sóng Buzzer kích hoạt (`≥ 90%`).
    - Vào tab **Thông số**, thử đổi kích thước thùng hoặc hiệu chuẩn rỗng/đầy rồi bấm **Áp dụng cấu hình**.
 4. **Phút 3:10 – 4:30 | Lỗi cảm biến & Kết nối MQTT / Digital Twin**
-   - Bấm **Lỗi cảm biến** → 2 PCB HC-SR04 báo đỏ, thanh 8 LED nhấp nháy báo lỗi; bấm **Khôi phục**, rồi **Thu gom (0%)**.
+   - Bấm **Lỗi cảm biến** → HC-SR04 đo mức rác báo đỏ, thanh 8 LED nhấp nháy báo lỗi, cảm biến tay vẫn hoạt động. Bấm **Khôi phục**, rồi **Thu gom (0%)**.
    - Chuyển sang tab **MQTT**, thử kết nối với `mini_broker.js` (`ws://127.0.0.1:8083/mqtt`) ở vai trò **Thiết bị mô phỏng (`BIN001`)** để đồng bộ với Node-RED Dashboard, thử **Mất kết nối** (Last Will) và **Khôi phục**, hoặc giới thiệu chế độ **Digital Twin** theo dõi `BIN_WOKWI_001` / `BIN_REAL_001`.
 
 ---

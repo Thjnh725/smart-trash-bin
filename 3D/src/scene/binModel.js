@@ -1093,7 +1093,7 @@ export class SmartBinModel {
     this.handActorGroup.position.x = Math.sin(this._pulseTime * 2.0) * (snapshot.handPresent ? 0.35 : 0);
 
     // 6. Sóng siêu âm
-    this.handWaveCone.visible = !snapshot.sensorError && snapshot.handPresent;
+    this.handWaveCone.visible = snapshot.handPresent;
     if (this.handWaveCone.visible) {
       const s = 0.85 + Math.sin(this._pulseTime * 8) * 0.15;
       this.handWaveCone.scale.set(s, 1, s);
@@ -1154,11 +1154,8 @@ export class SmartBinModel {
       this.buzzerRing.material.opacity = 0;
     }
 
-    // 9. Màu báo lỗi cảm biến trên 2 PCB HC-SR04
+    // 9. Màu báo lỗi của cảm biến mức rác
     const errTint = snapshot.sensorError ? 0xef4444 : 0xffffff;
-    if (this.handSensorGroup.userData.pcbMesh) {
-      this.handSensorGroup.userData.pcbMesh.material.color.setHex(errTint);
-    }
     if (this.fillSensorGroup.userData.pcbMesh) {
       this.fillSensorGroup.userData.pcbMesh.material.color.setHex(errTint);
     }

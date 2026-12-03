@@ -314,6 +314,10 @@ export class DashboardUI {
                       <label for="mqtt-pass">Password (không lưu, không hardcode)</label>
                       <input id="mqtt-pass" type="password" autocomplete="new-password" />
                     </div>
+                    <div class="field field--full">
+                      <label for="mqtt-app-pass">Mật khẩu thiết bị (khi dùng server IoT)</label>
+                      <input id="mqtt-app-pass" type="password" autocomplete="new-password" />
+                    </div>
                   </div>
                   <div class="btn-grid" style="margin-top:10px;">
                     <button class="btn btn--primary" id="btn-mqtt-connect">Kết nối MQTT</button>
@@ -393,6 +397,7 @@ export class DashboardUI {
       mqttBinId: this.rootEl.querySelector('#mqtt-bin-id'),
       mqttUser: this.rootEl.querySelector('#mqtt-user'),
       mqttPass: this.rootEl.querySelector('#mqtt-pass'),
+      mqttAppPass: this.rootEl.querySelector('#mqtt-app-pass'),
       mqttInfoBox: this.rootEl.querySelector('#mqtt-info-box'),
       mqttErrorBox: this.rootEl.querySelector('#mqtt-error-box'),
       mqttTopicsBox: this.rootEl.querySelector('#mqtt-topics-box'),
@@ -495,13 +500,7 @@ export class DashboardUI {
     this._refreshTopicsBox();
 
     this.rootEl.querySelector('#btn-mqtt-connect').addEventListener('click', () => {
-      this.handlers.onMqttConnect({
-        url: this.els.mqttUrl.value.trim(),
-        username: this.els.mqttUser.value.trim(),
-        password: this.els.mqttPass.value,
-        binId: this.els.mqttBinId.value.trim(),
-        role: this.activeMode === 'mqtt-twin' ? MQTT_ROLES.TWIN : MQTT_ROLES.SIMULATED,
-      });
+      this.handlers.onMqttConnect(this.getMqttFormValues());
     });
 
     this.rootEl.querySelector('#btn-mqtt-disconnect').addEventListener('click', () => {
@@ -519,6 +518,7 @@ export class DashboardUI {
       url: this.els.mqttUrl.value.trim(),
       username: this.els.mqttUser.value.trim(),
       password: this.els.mqttPass.value,
+      appPassword: this.els.mqttAppPass.value,
       binId: this.els.mqttBinId.value.trim(),
       role: this.activeMode === 'mqtt-twin' ? MQTT_ROLES.TWIN : MQTT_ROLES.SIMULATED,
     };
@@ -644,7 +644,7 @@ export class DashboardUI {
     }
 
     this.els.stSensor.innerHTML = snapshot.sensorError
-      ? '<span class="text-err">Lỗi cảm biến</span>'
+      ? '<span class="text-err">Lỗi cảm biến mức rác</span>'
       : '<span class="text-ok">Hoạt động tốt</span>';
 
     const measureLabel = translateMeasurementStatus(snapshot.measurementStatus);

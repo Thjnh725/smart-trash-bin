@@ -141,6 +141,21 @@ function bootstrap() {
     });
   }
 
+  function sendTwinCommand(cmd) {
+    if (!location.pathname.startsWith('/sim3d/')) {
+      mqttClient.sendCommand(cmd);
+      return;
+    }
+    fetch('/api/commands', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bin_id: mqttClient.binId, cmd }) })
+      .then(async (res) => {
+        const result = await res.json();
+        ui.addLog({ action: cmd, result: res.ok ? `Đang chờ phản hồi (${result.req_id})` : result.error,
+          level: res.ok ? 'info' : 'warn' });
+      })
+      .catch((err) => ui.addLog({ action: cmd, result: err.message, level: 'warn' }));
+  }
+
   ui = new DashboardUI(appRoot, {
     onCameraPreset: (preset) => {
       sceneManager.setCameraPreset(preset, stateMachine.config.heightCm, stateMachine.config.depthCm);
@@ -210,14 +225,12 @@ function bootstrap() {
     },
     onAction: (actionName) => {
       if (dataMode === 'mqtt-twin') {
-        if (actionName === 'openLid') mqttClient.sendCommand('open_lid');
-        else if (actionName === 'closeLid') mqttClient.sendCommand('close_lid');
+        if (actionName === 'openLid') sendTwinCommand('open_lid');
+        else if (actionName === 'closeLid') sendTwinCommand('close_lid');
         else if (actionName === 'recover') {
           if (!mqttClient.isConnected()) {
             const form = ui.getMqttFormValues();
             if (form.url && form.binId) mqttClient.connect(form);
-          } else {
-            mqttClient.sendCommand('reset_error');
           }
         } else if (actionName === 'connectionLost') {
           mqttClient.disconnect();

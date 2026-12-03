@@ -217,13 +217,11 @@ export class SmartBinStateMachine {
       }
     }
 
-    // 3. Xử lý cảm biến phát hiện tay (nếu không lỗi cảm biến)
-    if (!this.sensorError) {
-      this.handSampleAccumMs += dtMs;
-      while (this.handSampleAccumMs >= this.config.sampleIntervalMs) {
-        this.handSampleAccumMs -= this.config.sampleIntervalMs;
-        this._sampleHandSensor(this.config.sampleIntervalMs);
-      }
+    // Lỗi đo mức rác không ngừng cảm biến tay.
+    this.handSampleAccumMs += dtMs;
+    while (this.handSampleAccumMs >= this.config.sampleIntervalMs) {
+      this.handSampleAccumMs -= this.config.sampleIntervalMs;
+      this._sampleHandSensor(this.config.sampleIntervalMs);
     }
 
     // 4. Kiểm soát độ ổn định nắp đóng và chu kỳ đo mức rác
@@ -237,8 +235,8 @@ export class SmartBinStateMachine {
       if (this.lidClosedStableMs >= this.config.lidClosedStableMs) {
         this.measurementStatus = MEASUREMENT_STATUS.VALID;
         this.fillSampleAccumMs += dtMs;
-        while (this.fillSampleAccumMs >= this.config.sampleIntervalMs) {
-          this.fillSampleAccumMs -= this.config.sampleIntervalMs;
+        while (this.fillSampleAccumMs >= this.config.levelSampleIntervalMs) {
+          this.fillSampleAccumMs -= this.config.levelSampleIntervalMs;
           this._pushFillSample(this._computeTrueFillDistanceCm());
         }
       } else {
@@ -262,8 +260,6 @@ export class SmartBinStateMachine {
 
       if (!this.handDetected && this.consecutiveHandHits >= this.config.handConsecutiveSamples) {
         this.handDetected = true;
-        this.manualHoldOpen = false;
-        this.remoteHoldRemainingMs = 0;
         this.publishPending = true;
         if (this.lidState !== LID_STATES.OPEN && this.lidState !== LID_STATES.OPENING) {
           this._startOpenLid('Phát hiện tay qua 2 mẫu liên tiếp (≤ 20 cm)');
@@ -394,7 +390,7 @@ export class SmartBinStateMachine {
   closeLid() {
     // Quy tắc an toàn: từ chối đóng nắp khi còn người/tay trước cảm biến
     const hasPerson =
-      this.handDetected || (this.handPresent && this.handDistanceCm <= this.config.handTriggerCm && !this.sensorError);
+      this.handDetected || (this.handPresent && this.handDistanceCm <= this.config.handTriggerCm);
     if (hasPerson) {
       const msg = 'co tay truoc cam bien - khong dong';
       this._emit('Đóng nắp (Bị từ chối)', 'Từ chối đóng nắp: vẫn còn tay/người trước cảm biến', 'warn');

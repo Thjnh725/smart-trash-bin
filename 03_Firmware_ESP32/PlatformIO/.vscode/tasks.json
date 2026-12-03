@@ -1,0 +1,17 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "SmartBin: Build Wokwi",
+      "type": "process",
+      "command": "pio",
+      "args": ["run", "-e", "bin_wokwi_001"],
+      "windows": {
+        "command": "powershell.exe",
+        "args": ["-NoProfile", "-File", "${workspaceFolder}/build-wokwi.ps1"]
+      },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    }
+  ]
+}

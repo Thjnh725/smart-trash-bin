@@ -1,0 +1,271 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import mqtt from 'mqtt';
+import { openStorage } from './storage.mjs';
+import { DEMO_DEVICES, PARK_NAME, PARK_STATIONS, parkConfiguration } from './park.mjs';
+
+const BIN = /^[A-Za-z0-9_-]{1,48}$/;
+const COMMANDS = ['ping', 'open_lid', 'close_lid'];
+const SOURCES = ['esp32', 'wokwi', 'sim3d'];
+const digest = (value) => createHash('sha256').update(value).digest();
+const topic = (id, kind) => `smartbin/${id}/${kind}`;
+export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptions = {}, port = 3080,
+  passwords, mysqlUrl, sqlitePath, parkName = PARK_NAME, stations = PARK_STATIONS,
+  staleMs = 30_000, commandTimeoutMs = 5000 } = {}) {
+  const remote = !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(mqttUrl).hostname);
+  if (remote && (!passwords || !['mqtts:', 'wss:'].includes(new URL(mqttUrl).protocol))) {
+    throw new Error('Broker từ xa cần TLS và DEVICE_PASSWORDS riêng.');
+  }
+  const credentials = new Map(Object.entries(passwords ?? DEMO_DEVICES).map(([id, password]) => {
+    if (!BIN.test(id) || typeof password !== 'string' || !password || password.length > 96) throw new Error('Cấu hình DEVICE_PASSWORDS không hợp lệ');
+    return [id, digest(password)];
+  }));
+  if (stations !== PARK_STATIONS && Object.keys(stations).some((id) => !credentials.has(id))) {
+    throw new Error('Mỗi mã thiết bị trong PARK_STATIONS cần có mật khẩu tương ứng.');
+  }
+  const codes = new Set();
+  const locations = new Map(Object.entries(stations).filter(([id]) => credentials.has(id)).map(([id, station]) => {
+    const { code, location, landmark, x, y } = station ?? {};
+    if (![code, location, landmark].every((value) => typeof value === 'string' && value.trim()) ||
+        ![x, y].every((value) => Number.isFinite(value) && value >= 10 && value <= 90)) {
+      throw new Error(`Vị trí thùng ${id} không hợp lệ`);
+    }
+    if (codes.has(code)) throw new Error(`Mã vị trí bị trùng: ${code}`);
+    codes.add(code);
+    return [id, { code, location, landmark, x, y }];
+  }));
+  const sql = await openStorage({ mysqlUrl, sqlitePath });
+  const sessions = new Map();
+  const bins = new Map();
+  try {
+    for (const id of locations.keys()) {
+      const [last] = await sql.all('SELECT at_ms, fill_level, distance_cm, lid_status, warning, sensor_ok, source FROM telemetry WHERE bin_id = ? ORDER BY at_ms DESC, seq DESC LIMIT 1', [id]);
+      bins.set(id, last ? { ...last, warning: Boolean(last.warning), sensor_ok: Boolean(last.sensor_ok), bin_id: id, online: false } : { bin_id: id, online: false });
+    }
+  } catch (error) {
+    await sql.close();
+    throw error;
+  }
+  const pending = new Map();
+  const client = mqtt.connect(mqttUrl, { ...mqttOptions, connectTimeout: 5000, reconnectPeriod: 2000 });
+  let subscribed = false;
+  function publish(id, kind, data) {
+    if (!client.connected) return;
+    client.publish(topic(id, kind), JSON.stringify(data), { qos: 0, retain: false });
+  }
+  const event = (id, kind, now) => sql.run('INSERT INTO events (id, bin_id, at_ms, kind) VALUES (?, ?, ?, ?)', [randomUUID(), id, now, kind]);
+  let queue = Promise.resolve();
+  function enqueue(work) {
+    const job = queue.then(work);
+    queue = job.catch((error) => console.error('[IoT]', error.message));
+    return job;
+  }
+  async function markOffline(id, bin, now) {
+    if (!bin.online) return;
+    await event(id, 'offline', now);
+    bin.online = false;
+  }
+  async function finishCommand(reqId, status, detail, now) {
+    await sql.run('UPDATE commands SET status = ?, detail = ?, finished_ms = ? WHERE req_id = ? AND status = ?',
+      [status, detail, now, reqId, 'pending']);
+    pending.delete(reqId);
+  }
+
+  async function receive(path, bytes, retained) {
+    if (retained || bytes.length > 4096) return;
+    const [, id, kind] = /^smartbin\/([A-Za-z0-9_-]{1,48})\/(auth\/request|keep_alive|telemetry|response|availability)$/.exec(path) ?? [];
+    if (!id) return;
+    const now = Date.now();
+    const current = bins.get(id);
+    if (kind === 'availability') {
+      if (current && bytes.toString() === 'offline') await markOffline(id, current, now);
+      return;
+    }
+    let data;
+    try { data = JSON.parse(bytes); } catch { return; }
+    if (!data || data.bin_id !== id) return;
+    if (kind === 'auth/request') {
+      if (typeof data.req_id !== 'string' || !BIN.test(data.req_id)) return;
+      const expected = credentials.get(id);
+      const valid = expected && typeof data.password === 'string' && timingSafeEqual(expected, digest(data.password));
+      if (!valid) {
+        publish(id, 'auth/result', { req_id: data.req_id, ok: false });
+        return;
+      }
+      const previous = sessions.get(id);
+      const reuse = previous?.reqId === data.req_id && previous.expires > now;
+      const key = reuse ? previous.key : randomBytes(24).toString('hex');
+      const session = { reqId: data.req_id, key, hash: digest(key).toString('hex'), expires: now + 120_000 };
+      if (!reuse) await event(id, 'auth_pass', now);
+      sessions.set(id, session);
+      publish(id, 'auth/result', { req_id: data.req_id, ok: true, key });
+      return;
+    }
+
+    const session = sessions.get(id);
+    if (!session || session.expires <= now || data.key !== session.key) return;
+    if (kind === 'keep_alive') {
+      const bin = current ?? { bin_id: id, online: false };
+      if (!bin.online) await event(id, 'online', now);
+      Object.assign(bin, { online: true, last_seen: now, uptime_s: Number.isSafeInteger(data.uptime_s) ? data.uptime_s : null });
+      bins.set(id, bin);
+    } else if (kind === 'telemetry') {
+      const { seq, fill_level, distance_cm, lid_status, warning, sensor_ok, source } = data;
+      if (!Number.isSafeInteger(seq) || seq < 0 || (fill_level !== null && (!Number.isInteger(fill_level) || fill_level < 0 || fill_level > 100)) ||
+        (distance_cm !== null && (!Number.isFinite(distance_cm) || distance_cm < 2 || distance_cm > 400)) ||
+        !['open', 'closed'].includes(lid_status) || typeof warning !== 'boolean' || typeof sensor_ok !== 'boolean' || !SOURCES.includes(source)) return;
+      const existing = await sql.all('SELECT 1 FROM telemetry WHERE bin_id = ? AND session_key_hash = ? AND seq = ?', [id, session.hash, seq]);
+      if (existing.length) return;
+      await sql.run('INSERT INTO telemetry (bin_id, at_ms, session_key_hash, seq, fill_level, distance_cm, lid_status, warning, sensor_ok, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, now, session.hash, seq, fill_level, distance_cm, lid_status, Number(warning), Number(sensor_ok), source]);
+      const bin = current ?? { bin_id: id, online: false };
+      if (warning && !bin.warning) await event(id, 'full', now);
+      if (!warning && bin.warning) await event(id, 'cleared', now);
+      if (!sensor_ok && bin.sensor_ok !== false) await event(id, 'sensor_error', now);
+      Object.assign(bin, { at_ms: now, fill_level, distance_cm, lid_status, warning, sensor_ok, source });
+      bins.set(id, bin);
+    } else if (kind === 'response') {
+      const req = pending.get(data.req_id);
+      if (req?.id === id && req.cmd === data.cmd && typeof data.ok === 'boolean') {
+        if (now >= req.deadline) await finishCommand(data.req_id, 'timeout', 'Quá thời gian chờ', now);
+        else await finishCommand(data.req_id, data.ok ? 'success' : 'rejected', String(data.detail ?? '').slice(0, 160), now);
+      }
+    }
+  }
+
+  client.on('error', (error) => console.error('[MQTT]', error.message));
+  client.on('close', () => { subscribed = false; });
+  client.on('connect', () => {
+    client.subscribe(['auth/request', 'keep_alive', 'telemetry', 'response', 'availability'].map((kind) => topic('+', kind)), { qos: 1 }, (error, grants) => {
+      subscribed = !error && !!grants?.length && grants.every((grant) => grant.qos < 128);
+    });
+  });
+  client.on('message', (path, bytes, packet) => { void enqueue(() => receive(path, bytes, packet.retain)); });
+
+  await enqueue(() => sql.run('UPDATE commands SET status = ?, detail = ?, finished_ms = ? WHERE status = ?', ['timeout', 'Server đã khởi động lại', Date.now(), 'pending']));
+
+  const scan = setInterval(() => {
+    const now = Date.now();
+    void enqueue(async () => {
+      for (const [id, bin] of bins) if (bin.online && now - bin.last_seen > staleMs) await markOffline(id, bin, now);
+      for (const [id, request] of pending) if (now >= request.deadline) await finishCommand(id, 'timeout', 'Quá thời gian chờ', now);
+    });
+  }, 1000);
+
+  const assets = new Map([['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']], ['/style.css', ['style.css', 'text/css']]]);
+  const reply = (res, code, data) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(data));
+  const http = createServer(async (req, res) => {
+    try {
+      const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+      if (req.method === 'GET' && assets.has(pathname)) {
+        const [file, mime] = assets.get(pathname);
+        const content = await readFile(new URL(`./public/${file}`, import.meta.url));
+        return res.writeHead(200, { 'Content-Type': `${mime}; charset=utf-8` }).end(content);
+      }
+      if (req.method === 'GET' && pathname === '/sim3d') return res.writeHead(302, { Location: '/sim3d/' }).end();
+      if (req.method === 'GET' && (pathname === '/sim3d/' || /^\/sim3d\/assets\/[\w.-]+\.(js|css)$/.test(pathname))) {
+        const file = pathname === '/sim3d/' ? 'index.html' : pathname.slice('/sim3d/'.length);
+        const mime = file.endsWith('.html') ? 'text/html' : file.endsWith('.css') ? 'text/css' : 'text/javascript';
+        const content = await readFile(new URL(`../3D/dist/${file}`, import.meta.url)).catch((error) => {
+          if (error.code === 'ENOENT') return null;
+          throw error;
+        });
+        if (!content) return reply(res, 404, { error: 'Cần chạy npm ci và npm run build trong thư mục 3D.' });
+        return res.writeHead(200, { 'Content-Type': `${mime}; charset=utf-8` }).end(content);
+      }
+      if (req.method === 'GET' && pathname === '/api/status') {
+        const states = [...bins.values()].map((bin) => ({ ...bin, station: locations.get(bin.bin_id) ?? null }));
+        const collection = states.filter((bin) => bin.warning === true).sort((a, b) =>
+          Number(b.online && b.sensor_ok !== false) - Number(a.online && a.sensor_ok !== false) ||
+          (b.fill_level ?? -1) - (a.fill_level ?? -1) || a.bin_id.localeCompare(b.bin_id));
+        return reply(res, 200, { mqtt: subscribed, storage: mysqlUrl ? 'MySQL' : 'SQLite', park: parkName, bins: states, collection });
+      }
+      if (req.method === 'GET' && pathname === '/api/devices') {
+        const ids = await sql.all('SELECT DISTINCT bin_id FROM telemetry ORDER BY bin_id');
+        const known = new Set([...ids.map((row) => row.bin_id), ...bins.keys()]);
+        return reply(res, 200, [...known].filter((id) => credentials.has(id)).sort());
+      }
+      if (req.method === 'GET' && pathname === '/api/history') {
+        const id = searchParams.get('bin_id') ?? '';
+        const from = Number(searchParams.get('from') ?? Date.now() - 86_400_000);
+        const to = Number(searchParams.get('to') ?? Date.now());
+        if (!BIN.test(id) || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from) return reply(res, 400, { error: 'Mã thùng hoặc khoảng thời gian không hợp lệ' });
+        return await enqueue(async () => {
+          const params = [id, from, to];
+          const [telemetry, events, commands, [summary], [full]] = await Promise.all([
+            sql.all('SELECT at_ms, fill_level, distance_cm, lid_status, warning, sensor_ok, source FROM telemetry WHERE bin_id = ? AND at_ms BETWEEN ? AND ? ORDER BY at_ms DESC, seq DESC LIMIT 1000', params),
+            sql.all('SELECT at_ms, kind FROM events WHERE bin_id = ? AND at_ms BETWEEN ? AND ? ORDER BY at_ms DESC LIMIT 100', params),
+            sql.all('SELECT req_id, cmd, at_ms, status, detail, finished_ms FROM commands WHERE bin_id = ? AND at_ms BETWEEN ? AND ? ORDER BY at_ms DESC LIMIT 100', params),
+            sql.all('SELECT COUNT(*) AS samples, AVG(CASE WHEN sensor_ok = 1 THEN fill_level END) AS avg_fill, MAX(CASE WHEN sensor_ok = 1 THEN fill_level END) AS peak_fill FROM telemetry WHERE bin_id = ? AND at_ms BETWEEN ? AND ?', params),
+            sql.all("SELECT COUNT(*) AS full_events FROM events WHERE bin_id = ? AND at_ms BETWEEN ? AND ? AND kind = 'full'", params),
+          ]);
+          return reply(res, 200, { telemetry, events, commands, summary: { ...summary, ...full } });
+        });
+      }
+      if (req.method === 'POST' && pathname === '/api/commands') {
+        if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return reply(res, 403, { error: 'Origin không hợp lệ' });
+        if (req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(res, 415, { error: 'Cần application/json' });
+        let body = '';
+        for await (const part of req) {
+          body += part.toString();
+          if (body.length > 4096) return reply(res, 413, { error: 'Yêu cầu quá lớn' });
+        }
+        let input;
+        try { input = JSON.parse(body); } catch { return reply(res, 400, { error: 'JSON không hợp lệ' }); }
+        const { bin_id: id, cmd } = input ?? {};
+        if (typeof id !== 'string' || !BIN.test(id) || !COMMANDS.includes(cmd)) return reply(res, 400, { error: 'Mã thùng hoặc lệnh không hợp lệ' });
+        return await enqueue(async () => {
+          const session = sessions.get(id);
+          const now = Date.now();
+          const bin = bins.get(id);
+          if (!subscribed || !client.connected || !bin?.online || now - bin.last_seen > staleMs || !session || session.expires <= now) {
+            return reply(res, 409, { error: 'Thiết bị chưa xác thực hoặc đang offline' });
+          }
+          const reqId = randomUUID();
+          await sql.run('INSERT INTO commands (req_id, bin_id, cmd, at_ms, status) VALUES (?, ?, ?, ?, ?)', [reqId, id, cmd, now, 'pending']);
+          pending.set(reqId, { id, cmd, deadline: now + commandTimeoutMs });
+          client.publish(topic(id, 'cmd'), JSON.stringify({ cmd, req_id: reqId, key: session.key }), { qos: 1, retain: false }, (error) => {
+            if (error) void enqueue(() => pending.has(reqId) && finishCommand(reqId, 'timeout', 'Không gửi được tới broker', Date.now()));
+          });
+          return reply(res, 202, { req_id: reqId });
+        });
+      }
+      reply(res, 404, { error: 'Không tìm thấy' });
+    } catch (error) {
+      console.error('[HTTP]', error.message);
+      if (!res.headersSent) reply(res, 500, { error: 'Server không xử lý được yêu cầu' });
+    }
+  });
+
+  async function close() {
+    clearInterval(scan);
+    await client.endAsync(true);
+    if (http.listening) await new Promise((resolve) => http.close(resolve));
+    await queue;
+    await sql.close();
+  }
+  try {
+    await new Promise((resolve, reject) => {
+      http.once('error', reject);
+      http.listen(port, '127.0.0.1', resolve);
+    });
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  return { port: http.address().port, close };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const env = process.env;
+  const server = await startServer({ mqttUrl: env.MQTT_URL, port: Number(env.HTTP_PORT || 3080),
+    ...parkConfiguration(env),
+    mysqlUrl: env.MYSQL_URL, sqlitePath: env.SQLITE_PATH,
+    passwords: env.DEVICE_PASSWORDS ? JSON.parse(env.DEVICE_PASSWORDS) : undefined,
+    mqttOptions: { username: env.MQTT_USERNAME, password: env.MQTT_PASSWORD } });
+  console.log(`Dashboard: http://127.0.0.1:${server.port} (${env.MYSQL_URL ? 'MySQL' : 'SQLite'})`);
+  process.once('SIGINT', () => { void server.close(); });
+  process.once('SIGTERM', () => { void server.close(); });
+}

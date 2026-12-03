@@ -1,6 +1,8 @@
 ﻿# Smart Trash Bin — cấu trúc code và demo Wokwi
 
-## Trạng thái
+**Bản v5** có firmware MQTT + 74HC595, server xác thực thiết bị và dashboard lịch sử. Xem [Hướng dẫn demo v5 trên VS Code](HUONG_DAN_DEMO.md).
+
+## Trạng thái bản demo 74HC595 độc lập
 
 Bản bổ sung ngày 28/11/2026. Đã đọc nội dung slide nhóm trong `07_Slide_Thuyet_Trinh/src/noi_dung.js` và tài liệu Wokwi 74HC595. Tệp giảng viên `esp32-74hc595-mqtt.html` đã thấy trên OneDrive nhưng bản xem trước chỉ hiện Loading; chưa đọc được nội dung. Hai liên kết GitHub cũng chưa truy xuất được. **Demo là bản nháp bổ sung, chưa xác nhận đúng slide thầy, chưa biên dịch hoặc chạy Wokwi.**
 

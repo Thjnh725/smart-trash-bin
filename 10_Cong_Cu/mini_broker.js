@@ -20,6 +20,7 @@ const crypto = require('crypto');
 
 const TCP_PORT = +(process.env.MQTT_PORT || 1883);
 const WS_PORT = +(process.env.WS_PORT || 8083);
+const BIND_HOST = process.env.MQTT_BIND_HOST || '127.0.0.1';
 const QUIET = process.env.QUIET === '1';
 const log = (...a) => { if (!QUIET) console.log(new Date().toISOString().slice(11, 19), ...a); };
 
@@ -218,8 +219,8 @@ web.on('upgrade', (req, sock) => {
   sock.on('error', () => s.end('websocket error', true));
 });
 
-tcp.listen(TCP_PORT, () => console.log(`[mini-broker] MQTT TCP       : mqtt://127.0.0.1:${TCP_PORT}`));
-web.listen(WS_PORT, () => {
+tcp.listen(TCP_PORT, BIND_HOST, () => console.log(`[mini-broker] MQTT TCP       : mqtt://${BIND_HOST}:${tcp.address().port}`));
+web.listen(WS_PORT, BIND_HOST, () => {
   console.log(`[mini-broker] MQTT WebSocket : ws://127.0.0.1:${WS_PORT}/mqtt`);
   console.log(`[mini-broker] Mo phong 3D    : http://127.0.0.1:${WS_PORT}/`);
 });

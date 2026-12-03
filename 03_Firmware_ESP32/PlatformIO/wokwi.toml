@@ -1,4 +1,4 @@
-# Wokwi for VS Code: PlatformIO Build (env bin_wokwi_001) -> F1 -> "Wokwi: Start Simulator"
+# Ctrl+Shift+B → F1 → Wokwi: Start Simulator
 [wokwi]
 version = 1
 firmware = '.pio/build/bin_wokwi_001/firmware.bin'
