@@ -46,7 +46,7 @@ describe('Kiểm thử tích hợp MQTT hai chiều với mini_broker.js & Node-
   it('trao đổi hai chiều giữa Thiết bị mô phỏng 3D, Digital Twin và hàm Node-RED thật qua WebSocket broker', async () => {
     const smSim = new SmartBinStateMachine();
     smSim.fillTo95();
-    for (let i = 0; i < 12; i++) smSim.tick(200);
+    for (let i = 0; i < 26; i++) smSim.tick(200);
 
     const smTwin = new SmartBinStateMachine();
     const twinResponses = [];

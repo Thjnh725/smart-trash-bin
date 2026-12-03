@@ -6,6 +6,6 @@
   "description": "Mo phong 3D Smart Trash Bin (Three.js + MQTT over WebSocket)",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node ../11_Kiem_Thu_Tu_Dong/test_sim_logic.mjs"
+    "test": "node --test ../11_Kiem_Thu_Tu_Dong/test_sim_logic.mjs"
   }
 }

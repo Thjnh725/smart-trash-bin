@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Trash Bin</title>
+<link rel="stylesheet" href="/style.css">
+<main>
+  <header><div><p class="eyebrow">SMART TRASH BIN</p><h1 id="park-name">Giám sát thùng rác</h1></div><div><p id="connection" role="status">Đang kết nối…</p><a href="/sim3d/">Mở mô phỏng 3D</a></div></header>
+  <div class="park-overview">
+    <section aria-labelledby="map-title">
+      <h2 id="map-title">Sơ đồ vị trí thùng</h2>
+      <div id="park-map" class="park-map">
+        <div class="map-path" aria-hidden="true"></div>
+        <div class="map-lake" aria-hidden="true">Hồ</div>
+        <div class="map-playground" aria-hidden="true"></div>
+        <div id="map-markers"></div>
+      </div>
+      <p id="map-caption" class="map-caption">Sơ đồ minh họa. Chọn một mã thùng để xem vị trí và lịch sử.</p>
+    </section>
+    <section class="collection-panel" aria-labelledby="collection-title">
+      <h2 id="collection-title">Cần thu gom <span id="collection-count" class="count">—</span></h2>
+      <p id="collection-status" role="status">Đang nhận trạng thái từ các thùng…</p>
+      <ul id="collection" class="collection-list"></ul>
+    </section>
+  </div>
+  <section aria-labelledby="live-title"><h2 id="live-title">Tất cả thùng <span id="device-count" class="count">—</span></h2><div id="devices" class="cards"></div></section>
+  <section aria-labelledby="history-title">
+    <h2 id="history-title">Lịch sử và thống kê</h2>
+    <form id="filters">
+      <label>Thùng <select id="bin" required></select></label>
+      <label>Từ <input type="datetime-local" id="from" required></label>
+      <label>Đến <input type="datetime-local" id="to"></label>
+      <button type="submit">Tra cứu</button><button type="button" id="export" disabled>Tải CSV</button>
+    </form>
+    <p id="message" role="status"></p>
+    <div class="cards" id="summary"></div>
+    <canvas id="chart" width="1100" height="260" aria-label="Biểu đồ mức đầy theo thời gian"></canvas>
+    <p id="history-caption"></p>
+    <div class="tables">
+      <div><h3>Số đo gần nhất</h3><table><thead><tr><th>Thời điểm</th><th>Mức đầy</th><th>Nắp</th><th>Cảm biến</th></tr></thead><tbody id="readings"></tbody></table></div>
+      <div><h3>Sự kiện</h3><table><thead><tr><th>Thời điểm</th><th>Trạng thái</th></tr></thead><tbody id="events"></tbody></table></div>
+    </div>
+    <h3>Lịch sử điều khiển</h3><table><thead><tr><th>Thời điểm</th><th>Lệnh</th><th>Trạng thái</th><th>Chi tiết</th></tr></thead><tbody id="commands"></tbody></table>
+  </section>
+</main>
+<script type="module" src="/app.js"></script>
+</html>

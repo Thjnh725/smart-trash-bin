@@ -1,41 +1,57 @@
 // =====================================================================
-// SMART TRASH BIN - NODE FIRMWARE v4.0.0
+// SMART TRASH BIN - NODE FIRMWARE v5.0.0
 // Mỗi thùng rác = 1 ESP32 chạy chương trình này (khác nhau ở BIN_ID).
 //
 // Chức năng:
 //   1. HC-SR04 #1 phát hiện tay -> servo mở nắp; hết tay 3 s -> đóng nắp
 //   2. HC-SR04 #2 (dưới nắp) đo khoảng cách tới mặt rác -> % đầy
 //   3. % đầy >= 90 -> LED nháy + buzzer bíp; < 80 -> tắt
-//   4. Wi-Fi + MQTT/TLS tới HiveMQ Cloud, tự kết nối lại
-//   5. Gửi telemetry JSON (định kỳ 10 s + khi thay đổi), Last Will báo offline
+//   4. Wi-Fi + MQTT, tự kết nối lại và xác thực thiết bị với server
+//   5. Gửi telemetry JSON, heartbeat riêng và Last Will báo offline
 //   6. Nhận lệnh từ Dashboard (ping / open_lid / close_lid) và gửi phản hồi
+//   7. Hiển thị mức rác trên thanh 8 LED qua 74HC595
 //
 // Thư viện: ESP32Servo, PubSubClient (Arduino IDE: Library Manager; Wokwi: libraries.txt)
 // Cấu hình: config.h (chân, ngưỡng), secrets.h (Wi-Fi, HiveMQ) - cùng thư mục sketch
 //
 // ---------------------------- HỢP ĐỒNG MQTT ----------------------------
-// smartbin/<BIN_ID>/telemetry     ESP32 -> broker, JSON, retained, QoS 0
+// smartbin/<BIN_ID>/telemetry     ESP32 -> broker, JSON, không retained, QoS 0
 // smartbin/<BIN_ID>/availability  "online" | "offline" (Last Will), retained, QoS 1
 // smartbin/<BIN_ID>/cmd           Node-RED -> ESP32, QoS 1, KHÔNG retained
-//                                 "ping" hoặc {"cmd":"ping|open_lid|close_lid","req_id":"..."}
+//                                 {"cmd":"ping|open_lid|close_lid","req_id":"...","key":"..."}
 // smartbin/<BIN_ID>/response      ESP32 -> Node-RED, JSON, KHÔNG retained
 //                                 {"bin_id","req_id","cmd","ok","detail"}
-// Chống vòng lặp: thiết bị chỉ subscribe topic cmd của CHÍNH NÓ, không subscribe telemetry.
+// ESP32 subscribe auth/result và cmd của chính nó. Xem giao thức v5 trong HUONG_DAN_DEMO.md.
 // =====================================================================
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <PubSubClient.h>
 #include <ESP32Servo.h>
+#include <ArduinoJson.h>
+#include <esp_system.h>
 #include <time.h>
 
 #include "config.h"
+#if LOCAL_DEMO
+#define WIFI_SSID "Wokwi-GUEST"
+#define WIFI_PASSWORD ""
+#define MQTT_BROKER "host.wokwi.internal"
+#define MQTT_USERNAME ""
+#define MQTT_PASSWORD ""
+#define DEVICE_APP_PASSWORD "smartbin-wokwi-demo"
+#else
 #include "secrets.h"
 #include "root_ca.h"
+#endif
 #include "smartbin_logic.h"
 
 // ---------------- Đối tượng ------------------------------------------------
+#if LOCAL_DEMO
+WiFiClient netClient;
+#else
 WiFiClientSecure netClient;
+#endif
 PubSubClient mqtt(netClient);
 Servo lidServo;
 
@@ -58,6 +74,10 @@ unsigned long lastMqttTry = 0, lastWifiTry = 0;
 bool wifiWasUp = false;
 
 char tTelemetry[64], tAvail[64], tCmd[64], tResp[64];
+char tAuthRequest[64], tAuthResult[64], tHeartbeat[64];
+char authReq[24] = {}, sessionKey[49] = {};
+char lastCommandId[40] = {};
+unsigned long lastAuth = 0, lastHeartbeat = 0;
 char clientId[40];
 
 // =====================================================================
@@ -79,7 +99,7 @@ float readUltrasonicCm(uint8_t trigPin, uint8_t echoPin) {
 // MQTT
 // =====================================================================
 void publishTelemetry(const char* reason) {
-  if (!mqtt.connected()) return;
+  if (!mqtt.connected() || !sessionKey[0]) return;
   sb::Telemetry t;
   t.binId = BIN_ID;
   t.fillLevel = fillLevel;
@@ -97,39 +117,84 @@ void publishTelemetry(const char* reason) {
   t.source = DEVICE_SOURCE;
   t.simulated = DEVICE_SIMULATED;
 
-  char buf[320];
-  sb::buildTelemetryJson(buf, sizeof(buf), t);
-  bool ok = mqtt.publish(tTelemetry, buf, true);     // retained: dashboard mở sau vẫn có số liệu
+  char buf[416];
+  int length = sb::buildTelemetryJson(buf, sizeof(buf), t);
+  if (length < 1 || length >= sizeof(buf)) return;
+  int added = snprintf(buf + length - 1, sizeof(buf) - length + 1, ",\"key\":\"%s\"}", sessionKey);
+  if (added < 0 || length - 1 + added >= sizeof(buf)) return;
+  bool ok = mqtt.publish(tTelemetry, buf, false);    // có mã phiên nên không retained
   lastPublish = millis();
-  publishPending = false;
-  if (fillLevel >= 0) lastReportedFill = fillLevel;
-  Serial.printf("[MQTT] telemetry (%s) %s: %s\n", reason, ok ? "OK" : "FAILED", buf);
+  publishPending = !ok;
+  if (ok && fillLevel >= 0) lastReportedFill = fillLevel;
+  Serial.printf("[MQTT] telemetry (%s) %s, fill=%d%%\n", reason, ok ? "OK" : "FAILED", fillLevel);
 }
 
 void applyLidEvent(sb::LidEvent ev, const char* why);   // khai báo trước (định nghĩa ở dưới)
 
 void publishResponse(const char* cmd, const char* reqId, bool ok, const char* detail) {
-  if (!mqtt.connected()) return;
-  char buf[200];
-  snprintf(buf, sizeof(buf),
-           "{\"bin_id\":\"%s\",\"req_id\":\"%s\",\"cmd\":\"%s\",\"ok\":%s,\"detail\":\"%s\"}",
-           BIN_ID, reqId, cmd, ok ? "true" : "false", detail);
-  mqtt.publish(tResp, buf, false);
-  Serial.printf("[MQTT] response: %s\n", buf);
+  if (!mqtt.connected() || !sessionKey[0]) return;
+  snprintf(lastCommandId, sizeof(lastCommandId), "%s", reqId);
+  JsonDocument doc;
+  doc["bin_id"] = BIN_ID;
+  doc["req_id"] = reqId;
+  doc["cmd"] = cmd;
+  doc["ok"] = ok;
+  doc["detail"] = detail;
+  doc["key"] = sessionKey;
+  char buf[320];
+  if (measureJson(doc) < sizeof(buf)) {
+    serializeJson(doc, buf);
+    mqtt.publish(tResp, buf, false);
+  }
+  Serial.printf("[MQTT] response %s %s\n", cmd, ok ? "OK" : "FAIL");
+}
+
+void publishAuth() {
+  lastAuth = millis();
+  JsonDocument doc;
+  doc["bin_id"] = BIN_ID;
+  doc["req_id"] = authReq;
+  doc["password"] = DEVICE_APP_PASSWORD;
+  char buf[320];
+  if (measureJson(doc) >= sizeof(buf)) return;
+  serializeJson(doc, buf);
+  mqtt.publish(tAuthRequest, buf, false);
+}
+
+void publishHeartbeat() {
+  JsonDocument doc;
+  doc["bin_id"] = BIN_ID;
+  doc["key"] = sessionKey;
+  doc["uptime_s"] = millis() / 1000;
+  char buf[160];
+  serializeJson(doc, buf);
+  mqtt.publish(tHeartbeat, buf, false);
+  lastHeartbeat = millis();
 }
 
 void onMqttMessage(char* topic, byte* payload, unsigned int len) {
-  char msg[160];
-  unsigned int n = len < sizeof(msg) - 1 ? len : sizeof(msg) - 1;
-  memcpy(msg, payload, n);
-  msg[n] = '\0';
-  Serial.printf("[MQTT] cmd <- %s : %s\n", topic, msg);
-
-  char cmd[20], reqId[40];
-  if (!sb::parseCommand(msg, cmd, sizeof(cmd), reqId, sizeof(reqId))) {
-    publishResponse("?", "", false, "payload khong hop le");
+  JsonDocument doc;
+  if (deserializeJson(doc, reinterpret_cast<const char*>(payload), len)) return;
+  const char* reqId = doc["req_id"] | "";
+  const char* key = doc["key"] | "";
+  if (strcmp(topic, tAuthResult) == 0) {
+    if (strcmp(reqId, authReq) != 0) return;
+    if (!(doc["ok"] | false) || strlen(key) != 48 || strspn(key, "0123456789abcdef") != 48) {
+      sessionKey[0] = '\0';
+      Serial.println("[AUTH] FAIL");
+      return;
+    }
+    if (strcmp(sessionKey, key) != 0) {
+      strcpy(sessionKey, key);
+      Serial.println("[AUTH] PASS");
+      publishHeartbeat();
+      publishPending = true;
+    }
     return;
   }
+  if (strcmp(topic, tCmd) != 0 || !sessionKey[0] || strcmp(key, sessionKey) != 0 || !*reqId || strlen(reqId) >= sizeof(lastCommandId)) return;
+  const char* cmd = doc["cmd"] | "";
+  if (strcmp(reqId, lastCommandId) == 0) return; // MQTT QoS 1 có thể giao lặp
   unsigned long now = millis();
   if (strcmp(cmd, "ping") == 0) {
     publishTelemetry("ping");
@@ -177,13 +242,17 @@ void mqttEnsureConnected() {
   // Last Will: availability = "offline", QoS 1, retained.
   if (mqtt.connect(clientId, MQTT_USERNAME, MQTT_PASSWORD, tAvail, 1, true, "offline")) {
     mqtt.publish(tAvail, "online", true);
-    mqtt.subscribe(tCmd, 1);                         // chỉ topic lệnh của chính thùng này
+    sessionKey[0] = '\0';
+    lastCommandId[0] = '\0';
+    snprintf(authReq, sizeof(authReq), "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
+    mqtt.subscribe(tAuthResult, 1);
+    mqtt.subscribe(tCmd, 1);
     Serial.println("[MQTT] connected");
-    publishTelemetry("connected");
+    publishAuth();
   } else {
     int s = mqtt.state();
     Serial.printf("[MQTT] failed, state=%d %s\n", s, mqttStateText(s));
-#if !USE_INSECURE_TLS
+#if !LOCAL_DEMO && !USE_INSECURE_TLS
     char err[100];
     if (netClient.lastError(err, sizeof(err)) != 0) Serial.printf("[TLS] %s\n", err);
 #endif
@@ -214,6 +283,7 @@ void wifiWatch() {
 // =====================================================================
 // Điều khiển servo theo sự kiện của LidController (dùng chung cho tay và lệnh từ xa)
 void applyLidEvent(sb::LidEvent ev, const char* why) {
+  if (ev != sb::LID_NONE) levelFilter.reset();
   if (ev == sb::LID_OPENED) {
     lidServo.write(SERVO_OPEN_DEG);
     Serial.printf("-> %s: OPEN LID\n", why);
@@ -244,7 +314,11 @@ void handleLevel(unsigned long now) {
     Serial.printf("-> LEVEL SENSOR %s\n", levelHealth.ok ? "OK" : "ERROR (5 lan doc loi)");
     publishPending = true;
   }
-  if (!valid) return;                                // bỏ mẫu lỗi, giữ % cũ
+  if (!valid) {
+    levelFilter.reset();
+    if (!levelHealth.ok) { fillLevel = -1; levelDistanceCm = -1; }
+    return;
+  }
 
   levelFilter.push(cm);
   if (!levelFilter.ready()) return;                  // cần >= 3 mẫu
@@ -260,13 +334,29 @@ void handleLevel(unsigned long now) {
 
 // (3) Cảnh báo tại chỗ: LED nháy 0,5 s; buzzer bíp 0,2 s mỗi 2 s
 void updateAlarm(unsigned long now) {
-  if (!warn.on) {
-    digitalWrite(LED_PIN, LOW);
-    digitalWrite(BUZZER_PIN, LOW);
-    return;
+  digitalWrite(LED_PIN, warn.on && (now / 500) % 2);
+  bool buzzer = warn.on && (now % 2000) < 200;
+#if RUN_ON_WOKWI
+  static bool previous = false;
+  if (buzzer != previous) {
+    if (buzzer) tone(BUZZER_PIN, 2000); else noTone(BUZZER_PIN);
+    previous = buzzer;
   }
-  digitalWrite(LED_PIN, (now / 500) % 2);
-  digitalWrite(BUZZER_PIN, (now % 2000) < 200);
+#else
+  digitalWrite(BUZZER_PIN, buzzer);
+#endif
+}
+
+void updateLevelBar(unsigned long now) {
+  int count = fillLevel <= 0 ? 0 : (fillLevel * 8 + 99) / 100;
+  if (!levelHealth.ok) count = (now / 250) % 2 ? 8 : 0;
+  uint8_t bits = static_cast<uint8_t>((1U << count) - 1);
+  static int lastBits = -1;
+  if (lastBits == bits) return;
+  digitalWrite(SHIFT_LATCH_PIN, LOW);
+  shiftOut(SHIFT_DATA_PIN, SHIFT_CLOCK_PIN, MSBFIRST, bits);
+  digitalWrite(SHIFT_LATCH_PIN, HIGH);
+  lastBits = bits;
 }
 
 // =====================================================================
@@ -278,12 +368,19 @@ void setup() {
   pinMode(LEVEL_ECHO_PIN, INPUT);
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(LED_PIN, OUTPUT);
+  pinMode(SHIFT_DATA_PIN, OUTPUT);
+  pinMode(SHIFT_CLOCK_PIN, OUTPUT);
+  pinMode(SHIFT_LATCH_PIN, OUTPUT);
+  updateLevelBar(0);
   digitalWrite(BUZZER_PIN, LOW);
   digitalWrite(LED_PIN, LOW);
 
   lidServo.setPeriodHertz(50);
   lidServo.attach(SERVO_PIN, 500, 2400);
   lidServo.write(SERVO_CLOSE_DEG);
+#if RUN_ON_WOKWI
+  setToneChannel(14); // Tách timer PWM của còi mô phỏng khỏi servo.
+#endif
 
   hand.thresholdCm = HAND_DIST_CM;
   hand.required = HAND_CONFIRM_READS;
@@ -296,8 +393,12 @@ void setup() {
   snprintf(tAvail,     sizeof(tAvail),     "%s/%s/availability", TOPIC_ROOT, BIN_ID);
   snprintf(tCmd,       sizeof(tCmd),       "%s/%s/cmd",          TOPIC_ROOT, BIN_ID);
   snprintf(tResp,      sizeof(tResp),      "%s/%s/response",     TOPIC_ROOT, BIN_ID);
+  snprintf(tAuthRequest, sizeof(tAuthRequest), "%s/%s/auth/request", TOPIC_ROOT, BIN_ID);
+  snprintf(tAuthResult, sizeof(tAuthResult), "%s/%s/auth/result", TOPIC_ROOT, BIN_ID);
+  snprintf(tHeartbeat, sizeof(tHeartbeat), "%s/%s/keep_alive", TOPIC_ROOT, BIN_ID);
 
   WiFi.mode(WIFI_STA);
+  Serial.printf("[WiFi] modem sleep %s\n", WiFi.setSleep(bool(WIFI_POWER_SAVE)) ? (WIFI_POWER_SAVE ? "on" : "off") : "setup failed");
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
@@ -305,7 +406,9 @@ void setup() {
   WiFi.macAddress(mac);                              // client ID cố định, không trùng giữa các thùng
   snprintf(clientId, sizeof(clientId), "%s-%02X%02X%02X", BIN_ID, mac[3], mac[4], mac[5]);
 
-#if USE_INSECURE_TLS
+#if LOCAL_DEMO
+  // VS Code Wokwi Private IoT Gateway -> broker loopback trên máy demo.
+#elif USE_INSECURE_TLS
   netClient.setInsecure();
 #else
   netClient.setCACert(ROOT_CA);
@@ -336,6 +439,12 @@ void loop() {
     handleLevel(now);
   }
   updateAlarm(now);
+  updateLevelBar(now);
+
+  if (!mqtt.connected()) return;
+  if (now - lastAuth >= (sessionKey[0] ? AUTH_REFRESH_MS : AUTH_RETRY_MS)) publishAuth();
+  if (!sessionKey[0]) return;
+  if (now - lastHeartbeat >= APP_HEARTBEAT_MS) publishHeartbeat();
 
   if (publishPending && now - lastPublish >= MIN_PUBLISH_GAP_MS) {
     publishTelemetry("change");

@@ -1,0 +1,13 @@
+{
+  "name": "smartbin-iot-server",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "local": "node --env-file-if-exists=.env local.mjs",
+    "demo": "node --env-file-if-exists=.env simulate.mjs",
+    "test": "node --test"
+  },
+  "dependencies": { "mqtt": "^5.16.1", "mysql2": "^3.14.0" }
+}

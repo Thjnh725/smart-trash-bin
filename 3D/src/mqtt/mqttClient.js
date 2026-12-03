@@ -1,4 +1,5 @@
 import mqtt from 'mqtt';
+import { DeviceSession } from './deviceSession.js';
 
 export const MQTT_ROLES = {
   SIMULATED: 'simulated',
@@ -133,7 +134,7 @@ export class SmartBinMqttClient {
   /**
    * Kết nối tới MQTT broker thật. Không bao giờ giả lập kết nối thành công.
    */
-  connect({ url, username = '', password = '', binId, role = MQTT_ROLES.SIMULATED }) {
+  connect({ url, username = '', password = '', appPassword = '', binId, role = MQTT_ROLES.SIMULATED }) {
     this.disconnect(true);
 
     const urlCheck = validateBrokerUrl(url);
@@ -152,6 +153,13 @@ export class SmartBinMqttClient {
     }
 
     const resolvedRole = role === MQTT_ROLES.TWIN ? MQTT_ROLES.TWIN : MQTT_ROLES.SIMULATED;
+    const useAuth = resolvedRole === MQTT_ROLES.SIMULATED && Boolean(appPassword);
+    const broker = new URL(urlCheck.url);
+    if (useAuth && (!/^[A-Za-z0-9_-]{1,48}$/.test(cleanBinId) ||
+        (broker.protocol !== 'wss:' && !['127.0.0.1', 'localhost', '[::1]'].includes(broker.hostname)))) {
+      this._setStatus(MQTT_STATUS.ERROR, 'Mã thùng không hợp lệ hoặc broker từ xa chưa dùng WSS.');
+      return false;
+    }
     if (resolvedRole === MQTT_ROLES.SIMULATED && RESERVED_REAL_ID_RE.test(cleanBinId)) {
       const msg = `Không dùng trùng ID thiết bị thật/Wokwi (${cleanBinId}) cho Thiết bị mô phỏng.`;
       this._setStatus(MQTT_STATUS.ERROR, msg);
@@ -200,6 +208,8 @@ export class SmartBinMqttClient {
     }
 
     this.client = client;
+    this.useAuth = useAuth;
+    const authTopic = `smartbin/${cleanBinId}/auth/result`;
 
     client.on('connect', () => {
       if (this.client !== client) return;
@@ -207,11 +217,23 @@ export class SmartBinMqttClient {
       this._log('MQTT Đã kết nối', `Broker ${urlCheck.url} — Vai trò: ${this.role}`);
 
       if (this.role === MQTT_ROLES.SIMULATED) {
-        client.subscribe(this.topics.cmd, { qos: 1 }, (err) => {
+        const subscriptions = useAuth ? [this.topics.cmd, authTopic] : this.topics.cmd;
+        client.subscribe(subscriptions, { qos: 1 }, (err) => {
+          if (this.client !== client || (useAuth && !client.connected)) return;
           if (err) {
             this._log('MQTT Subscribe', `Lỗi đăng ký ${this.topics.cmd}: ${err.message}`, 'error');
           } else {
             this._log('MQTT Subscribe', `Đã lắng nghe lệnh: ${this.topics.cmd}`);
+            if (useAuth) {
+              this.authSession?.stop();
+              const started = Date.now();
+              this.authSession = new DeviceSession({ binId: cleanBinId, password: appPassword,
+                send: (kind, data) => client.publish(`smartbin/${cleanBinId}/${kind}`, JSON.stringify(data), { qos: 0, retain: false }),
+                uptime: () => Math.floor((Date.now() - started) / 1000),
+                onResult: (ok) => this._log('Xác thực thiết bị', ok ? 'PASS' : 'FAIL', ok ? 'info' : 'warn'),
+              });
+              this.authSession.start();
+            }
           }
         });
         this.publishAvailability('online');
@@ -227,10 +249,22 @@ export class SmartBinMqttClient {
       }
     });
 
-    client.on('message', (topic, rawPayload) => {
+    client.on('message', (topic, rawPayload, packet) => {
       if (this.client !== client) return;
       this.lastRxAt = Date.now();
       const text = typeof rawPayload === 'string' ? rawPayload : rawPayload.toString('utf8');
+
+      if (useAuth && (topic === authTopic || topic === this.topics.cmd)) {
+        if (packet?.retain || !this.authSession) return;
+        let data;
+        try { data = JSON.parse(text); } catch { return; }
+        if (topic === authTopic) this.authSession.authResult(data);
+        else if (this.authSession.accepts(data)) {
+          const command = parseCommandPayload(text);
+          if (command) this.onCommand?.(command);
+        }
+        return;
+      }
 
       if (topic === this.topics.availability) {
         this.deviceAvailability = text.trim().toLowerCase() || 'unknown';
@@ -283,6 +317,7 @@ export class SmartBinMqttClient {
 
     client.on('close', () => {
       if (this.client !== client) return;
+      this.authSession?.stop();
       if (this.status !== MQTT_STATUS.ERROR) {
         this._setStatus(MQTT_STATUS.DISCONNECTED, this.lastError);
       }
@@ -304,6 +339,7 @@ export class SmartBinMqttClient {
    * để broker tự phát Last Will "offline" cho thiết bị mô phỏng.
    */
   simulateConnectionLoss() {
+    this.authSession?.stop();
     for (const entry of this.pendingCommands.values()) {
       clearTimeout(entry.timer);
     }
@@ -328,6 +364,8 @@ export class SmartBinMqttClient {
   }
 
   disconnect(silent = false) {
+    this.authSession?.stop();
+    this.authSession = undefined;
     for (const entry of this.pendingCommands.values()) {
       clearTimeout(entry.timer);
     }
@@ -372,7 +410,9 @@ export class SmartBinMqttClient {
     }
     if (!this.isConnected()) return false;
 
-    this.client.publish(this.topics.telemetry, JSON.stringify(payload), { qos: 0, retain: true });
+    if (this.useAuth && !this.authSession?.key) return false;
+    const data = this.useAuth ? { ...payload, key: this.authSession.key } : payload;
+    this.client.publish(this.topics.telemetry, JSON.stringify(data), { qos: 0, retain: !this.useAuth });
     this.lastTxAt = Date.now();
     this._setStatus(this.status);
     return true;
@@ -398,6 +438,7 @@ export class SmartBinMqttClient {
    */
   publishResponse(responsePayload) {
     if (this.role !== MQTT_ROLES.SIMULATED || !this.isConnected()) return false;
+    if (this.useAuth && !this.authSession?.key) return false;
     const normalized = {
       bin_id: responsePayload.bin_id || this.binId,
       req_id: responsePayload.req_id || '',
@@ -405,6 +446,7 @@ export class SmartBinMqttClient {
       ok: Boolean(responsePayload.ok),
       detail: responsePayload.detail ?? responsePayload.message ?? '',
     };
+    if (this.useAuth) normalized.key = this.authSession.key;
     this.client.publish(this.topics.response, JSON.stringify(normalized), { qos: 1, retain: false });
     this.lastTxAt = Date.now();
     this._setStatus(this.status);

@@ -27,11 +27,24 @@
   #define BIN_ID "BIN_REAL_001"
   #endif
 #endif
-#define FW_VERSION "4.0.0"
+#define FW_VERSION "5.0.0"
 
 // ---------------- MQTT ---------------------------------------------------
 #define TOPIC_ROOT        "smartbin"    // smartbin/<BIN_ID>/telemetry | availability | cmd | response
-#define MQTT_PORT         8883          // MQTT over TLS (HiveMQ Cloud)
+#ifndef LOCAL_DEMO
+#define LOCAL_DEMO RUN_ON_WOKWI
+#endif
+#if LOCAL_DEMO
+#define MQTT_PORT 1883
+#else
+#define MQTT_PORT 8883
+#endif
+#ifndef WIFI_POWER_SAVE
+#define WIFI_POWER_SAVE (!RUN_ON_WOKWI)
+#endif
+#define APP_HEARTBEAT_MS 10000UL
+#define AUTH_RETRY_MS 5000UL
+#define AUTH_REFRESH_MS 30000UL
 #define MQTT_KEEPALIVE_S  15            // broker phát Last Will sau ~1,5 x keepalive nếu mất liên lạc
 #ifndef USE_INSECURE_TLS
 #define USE_INSECURE_TLS  0             // 1 = bỏ kiểm tra chứng chỉ (CHỈ để khoanh vùng lỗi)
@@ -45,6 +58,9 @@
 #define SERVO_PIN       13    // servo nắp (SG90)
 #define BUZZER_PIN      14    // buzzer active
 #define LED_PIN         27    // LED đỏ cảnh báo (+ điện trở 220 ohm)
+#define SHIFT_DATA_PIN  23    // 74HC595 DS
+#define SHIFT_CLOCK_PIN 22    // 74HC595 SHCP
+#define SHIFT_LATCH_PIN 25    // 74HC595 STCP
 
 // ---------------- Phát hiện tay & nắp --------------------------------------
 #define HAND_DIST_CM        20.0f   // <= 20 cm: có tay

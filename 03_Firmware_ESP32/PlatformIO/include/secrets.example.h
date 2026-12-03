@@ -13,3 +13,6 @@
 // HiveMQ Cloud > Access Management > Credentials (tài khoản dành cho thiết bị)
 #define MQTT_USERNAME  "YOUR_DEVICE_USERNAME"
 #define MQTT_PASSWORD  "YOUR_DEVICE_PASSWORD"
+
+// Mật khẩu xác thực ứng dụng, khớp DEVICE_PASSWORDS trong server.
+#define DEVICE_APP_PASSWORD "YOUR_UNIQUE_APP_PASSWORD"

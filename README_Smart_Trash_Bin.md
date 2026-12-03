@@ -6,6 +6,8 @@ Thùng rác tự mở nắp, đo mức đầy, cảnh báo khi cần thu gom; gi
 
 ---
 
+Xem [Hướng dẫn demo v5 trên VS Code](HUONG_DAN_DEMO.md) để chạy firmware MQTT + 74HC595, server xác thực và dashboard MySQL. Nội dung dưới đây mô tả luồng Node-RED v2.
+
 ## 1. Tổng quan
 
 | Thành phần | Công nghệ | Thư mục |

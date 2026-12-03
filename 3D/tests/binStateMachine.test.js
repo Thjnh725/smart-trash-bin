@@ -86,7 +86,7 @@ describe('SmartBinStateMachine - Thuật toán & Hành vi thùng rác thông min
     expect(sm.lidState).toBe(LID_STATES.CLOSED);
     expect(sm.measuredFillPct).toBe(0);
 
-    advance(sm, 2000, 100);
+    advance(sm, 4200, 100);
     expect(sm.measurementStatus).toBe(MEASUREMENT_STATUS.VALID);
     expect(sm.measuredFillPct).toBe(50);
     expect(sm.ledCount).toBe(4);
@@ -96,28 +96,28 @@ describe('SmartBinStateMachine - Thuật toán & Hành vi thùng rác thông min
     const sm = new SmartBinStateMachine();
 
     sm.setPhysicalFill(85);
-    advance(sm, 1400, 200);
+    advance(sm, 5200, 200);
     expect(sm.measuredFillPct).toBe(85);
     expect(sm.alertActive).toBe(false);
 
     sm.fillTo95();
-    advance(sm, 1400, 200);
+    advance(sm, 5200, 200);
     expect(sm.measuredFillPct).toBe(95);
     expect(sm.ledCount).toBe(8);
     expect(sm.alertActive).toBe(true);
 
     sm.setPhysicalFill(85);
-    advance(sm, 1400, 200);
+    advance(sm, 5200, 200);
     expect(sm.measuredFillPct).toBe(85);
     expect(sm.alertActive).toBe(true);
 
     sm.setPhysicalFill(75);
-    advance(sm, 1400, 200);
+    advance(sm, 5200, 200);
     expect(sm.measuredFillPct).toBe(75);
     expect(sm.alertActive).toBe(false);
 
     sm.collectTrash();
-    advance(sm, 1400, 200);
+    advance(sm, 5200, 200);
     expect(sm.measuredFillPct).toBe(0);
     expect(sm.ledCount).toBe(0);
   });
@@ -139,6 +139,11 @@ describe('SmartBinStateMachine - Thuật toán & Hành vi thùng rác thông min
     expect(telErr.lid_status).toBe('closed');
     expect(telErr.source).toBe('sim3d');
     expect(telErr.simulated).toBe(true);
+
+    sm.approachHand(10);
+    advance(sm, 400, 200);
+    expect(sm.handDetected).toBe(true);
+    expect(sm.lidState).toBe(LID_STATES.OPENING);
 
     sm.recover();
     sm.tick(200);
