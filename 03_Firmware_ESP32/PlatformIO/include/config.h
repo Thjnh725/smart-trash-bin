@@ -1,6 +1,6 @@
 // =====================================================================
 // config.h - CẤU HÌNH KHÔNG BÍ MẬT (được phép đưa vào báo cáo / Git)
-// Thông tin Wi-Fi, HiveMQ Cloud nằm trong secrets.h
+// Thông tin Wi-Fi và broker MQTT Cloud (EMQX, HiveMQ...) nằm trong secrets.h
 // =====================================================================
 #pragma once
 
@@ -34,10 +34,12 @@
 #ifndef LOCAL_DEMO
 #define LOCAL_DEMO RUN_ON_WOKWI
 #endif
+#ifndef MQTT_PORT                      // ghi đè được bằng build_flags hoặc trước khi include config.h
 #if LOCAL_DEMO
-#define MQTT_PORT 1883
+#define MQTT_PORT 1883                 // broker local trên máy demo, không TLS
 #else
-#define MQTT_PORT 8883
+#define MQTT_PORT 8883                 // MQTT over TLS (EMQX Serverless, HiveMQ... đều dùng 8883)
+#endif
 #endif
 #ifndef WIFI_POWER_SAVE
 #define WIFI_POWER_SAVE (!RUN_ON_WOKWI)
@@ -45,7 +47,17 @@
 #define APP_HEARTBEAT_MS 10000UL
 #define AUTH_RETRY_MS 5000UL
 #define AUTH_REFRESH_MS 30000UL
-#define MQTT_KEEPALIVE_S  15            // broker phát Last Will sau ~1,5 x keepalive nếu mất liên lạc
+// Broker phát Last Will sau ~1,5 x keepalive (tính theo giờ THẬT) nếu không nhận gói nào.
+// Wokwi mô phỏng chậm hơn thời gian thực (đo được ~55% trên wokwi.com): 10 s mô phỏng ≈ 18 s thật,
+// nên keepalive 15 s (ngưỡng 22,5 s thật) khiến broker cloud cắt kết nối giữa chừng.
+// Wokwi dùng 45 s (ngưỡng ~68 s thật); ESP32 thật giữ 15 s để báo offline nhanh.
+#ifndef MQTT_KEEPALIVE_S
+#if RUN_ON_WOKWI
+#define MQTT_KEEPALIVE_S  45
+#else
+#define MQTT_KEEPALIVE_S  15
+#endif
+#endif
 #ifndef USE_INSECURE_TLS
 #define USE_INSECURE_TLS  0             // 1 = bỏ kiểm tra chứng chỉ (CHỈ để khoanh vùng lỗi)
 #endif

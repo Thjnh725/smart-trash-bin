@@ -1,0 +1,695 @@
+[
+  {
+    "id": "sb_tab_dash",
+    "type": "tab",
+    "label": "SmartBin Dashboard v5",
+    "disabled": false,
+    "info": "v5: nhận dữ liệu mọi thùng từ MQTT broker (chỉ subscribe), gửi lệnh qua Server IoT (/api/commands) để có mã phiên.\nTopic: smartbin/<bin_id>/telemetry | availability | response (đọc), cmd do Server IoT publish."
+  },
+  {
+    "id": "sb_c1",
+    "type": "comment",
+    "z": "sb_tab_dash",
+    "name": "v5 DỰ PHÒNG: broker cục bộ 127.0.0.1:1883 - chạy \"npm run local\" trong 13_Server_IoT trước",
+    "info": "Không nhập mật khẩu vào flow. chay_node_red_v5.mjs đọc .env và truyền qua biến môi trường.",
+    "x": 520,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "sb_in_tel",
+    "type": "mqtt in",
+    "z": "sb_tab_dash",
+    "name": "telemetry các thùng",
+    "topic": "smartbin/+/telemetry",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "sb_broker",
+    "nl": false,
+    "rap": false,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 120,
+    "wires": [
+      [
+        "sb_f_tel",
+        "sb_dbg",
+        "sb_f_chart"
+      ]
+    ]
+  },
+  {
+    "id": "sb_in_av",
+    "type": "mqtt in",
+    "z": "sb_tab_dash",
+    "name": "availability các thùng",
+    "topic": "smartbin/+/availability",
+    "qos": "1",
+    "datatype": "utf8",
+    "broker": "sb_broker",
+    "nl": false,
+    "rap": false,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 180,
+    "wires": [
+      [
+        "sb_f_av",
+        "sb_dbg"
+      ]
+    ]
+  },
+  {
+    "id": "sb_in_resp",
+    "type": "mqtt in",
+    "z": "sb_tab_dash",
+    "name": "phản hồi lệnh",
+    "topic": "smartbin/+/response",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "sb_broker",
+    "nl": false,
+    "rap": false,
+    "rh": 0,
+    "inputs": 0,
+    "x": 150,
+    "y": 300,
+    "wires": [
+      [
+        "sb_f_resp",
+        "sb_dbg"
+      ]
+    ]
+  },
+  {
+    "id": "sb_inj_tick",
+    "type": "inject",
+    "z": "sb_tab_dash",
+    "name": "mỗi 5 s kiểm tra mất kết nối",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "5",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "2",
+    "topic": "tick",
+    "payload": "",
+    "payloadType": "date",
+    "x": 190,
+    "y": 240,
+    "wires": [
+      [
+        "sb_f_render"
+      ]
+    ]
+  },
+  {
+    "id": "sb_f_tel",
+    "type": "function",
+    "z": "sb_tab_dash",
+    "name": "Lưu telemetry",
+    "func": "// [Function] Nhận telemetry: smartbin/<bin_id>/telemetry (payload JSON)\n// Lưu trạng thái mới nhất của từng thùng vào flow context \"bins\".\nconst parts = String(msg.topic || '').split('/');\nconst id = parts[1];\nconst p = msg.payload;\nif (!id || typeof p !== 'object' || p === null) {\n    node.warn('Bỏ qua telemetry không hợp lệ: ' + msg.topic);\n    return null;\n}\nconst now = Date.now();\nconst bins = flow.get('bins') || {};\nconst prev = bins[id] || { known_since: now };\n\n// Tin retained do broker gửi lại lúc Node-RED vừa kết nối: là dữ liệu CŨ,\n// không được coi là bằng chứng thiết bị đang sống.\nlet lastSeen = prev.last_seen || null;\nif (!msg.retain) lastSeen = now;\nelse if (!lastSeen && typeof p.ts === 'number' && p.ts > 0) lastSeen = p.ts * 1000;\n\nbins[id] = Object.assign({}, prev, {\n    bin_id: id,\n    fill_level: (typeof p.fill_level === 'number') ? p.fill_level : null,\n    distance_cm: (typeof p.distance_cm === 'number') ? p.distance_cm : null,\n    lid_status: (p.lid_status === 'open' || p.lid_status === 'closed') ? p.lid_status : 'unknown',\n    warning: p.warning === true,\n    sensor_ok: p.sensor_ok !== false,\n    rssi: (typeof p.rssi === 'number') ? p.rssi : null,\n    seq: p.seq,\n    simulated: p.simulated === true,\n    // v2: nguồn dữ liệu - \"esp32\" (thiết bị thật) | \"wokwi\" | \"sim3d\" (mô phỏng 3D)\n    source: (typeof p.source === 'string' && p.source) ? p.source : (p.simulated === true ? 'sim' : 'esp32'),\n    hand_detected: p.hand_detected === true,\n    fw: (typeof p.fw === 'string') ? p.fw : '',\n    last_seen: lastSeen\n});\n// Có telemetry thật (không retained) -> thiết bị đang online\nif (!msg.retain) bins[id].availability = 'online';\nflow.set('bins', bins);\nreturn { topic: 'render' };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 420,
+    "y": 120,
+    "wires": [
+      [
+        "sb_f_render"
+      ]
+    ]
+  },
+  {
+    "id": "sb_f_av",
+    "type": "function",
+    "z": "sb_tab_dash",
+    "name": "Lưu availability",
+    "func": "// [Function] Nhận trạng thái kết nối: smartbin/<bin_id>/availability\n// \"online\"  : ESP32 vừa kết nối broker\n// \"offline\" : Last Will do broker phát khi ESP32 mất kết nối đột ngột\nconst id = String(msg.topic || '').split('/')[1];\nconst v = String(msg.payload).trim().toLowerCase();\nif (!id || (v !== 'online' && v !== 'offline')) {\n    node.warn('Bỏ qua availability không hợp lệ: ' + msg.topic + ' = ' + msg.payload);\n    return null;\n}\nconst now = Date.now();\nconst bins = flow.get('bins') || {};\nconst b = bins[id] || { bin_id: id, known_since: now, last_seen: null };\nb.availability = v;\nif (v === 'online' && !msg.retain) b.last_seen = now;\nbins[id] = b;\nflow.set('bins', bins);\nreturn { topic: 'render' };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 420,
+    "y": 180,
+    "wires": [
+      [
+        "sb_f_render"
+      ]
+    ]
+  },
+  {
+    "id": "sb_f_resp",
+    "type": "function",
+    "z": "sb_tab_dash",
+    "name": "Lưu phản hồi lệnh",
+    "func": "// [Function] Nhận phản hồi lệnh: smartbin/<bin_id>/response\n// {\"bin_id\",\"req_id\",\"cmd\",\"ok\",\"detail\"} -> lưu 10 phản hồi gần nhất, tính thời gian phản hồi\nconst id = String(msg.topic || '').split('/')[1];\nlet p = msg.payload;\nif (typeof p === 'string') { try { p = JSON.parse(p); } catch (e) { p = null; } }\nif (!id || !p || typeof p !== 'object') { node.warn('Bỏ qua response không hợp lệ: ' + msg.topic); return null; }\nconst now = Date.now();\nconst pending = flow.get('pendingCmds') || {};\nconst req = pending[p.req_id];\nconst latency = req ? (now - req.at) : null;\nif (req) delete pending[p.req_id];\nflow.set('pendingCmds', pending);\nconst list = flow.get('responses') || [];\nlist.unshift({\n    bin_id: id, cmd: String(p.cmd || '?'), ok: p.ok === true, detail: String(p.detail || ''),\n    latency_ms: latency, at: now\n});\nflow.set('responses', list.slice(0, 10));\nconst text = (p.ok === true ? '✅ ' : '❌ ') + id + ' ' + p.cmd + ': ' + (p.detail || '') +\n    (latency !== null ? ' (' + latency + ' ms)' : '');\nreturn [{ topic: 'render' }, { payload: text, topic: 'Phản hồi lệnh' }];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 300,
+    "wires": [
+      [
+        "sb_f_render"
+      ],
+      [
+        "sb_ui_toast"
+      ]
+    ]
+  },
+  {
+    "id": "sb_f_render",
+    "type": "function",
+    "z": "sb_tab_dash",
+    "name": "Tính trạng thái + tổng hợp",
+    "func": "// [Function] Tính trạng thái từng thùng + tổng hợp cho Dashboard\n// Chạy khi có dữ liệu mới và mỗi 5 s (inject) để phát hiện thùng im lặng quá lâu.\n// Output 1 -> ui_template (bảng giám sát) | Output 2 -> ui_toast (thông báo)\n// Output 3 -> ui_dropdown \"Chọn thùng\" (chỉ gửi khi danh sách thùng thay đổi)\nconst STALE_MS = 30000;            // > 30 s không có dữ liệu -> coi là mất kết nối\nconst WARN_PERCENT = 90;           // phải trùng WARN_ON_PERCENT trong firmware\n\nconst now = Date.now();\nconst bins = flow.get('bins') || {};\nconst prevStatus = flow.get('prevStatus') || {};\nconst notes = [];\n\nfunction pad(n) { return (n < 10 ? '0' : '') + n; }\nfunction clock(ms) {\n    if (!ms) return '—';\n    const d = new Date(ms);\n    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());\n}\nfunction ago(ms) {\n    if (!ms) return 'chưa có dữ liệu mới';\n    const s = Math.max(0, Math.round((now - ms) / 1000));\n    if (s < 60) return s + ' giây trước';\n    if (s < 3600) return Math.floor(s / 60) + ' phút trước';\n    return Math.floor(s / 3600) + ' giờ trước';\n}\n\nconst list = Object.keys(bins).sort().map(function (id) {\n    const b = bins[id];\n    const ref = b.last_seen || b.known_since || now;\n    const stale = (now - ref) > STALE_MS;\n    const online = b.availability !== 'offline' && !stale;\n    const full = b.warning === true ||\n                 (typeof b.fill_level === 'number' && b.fill_level >= WARN_PERCENT);\n\n    let status, statusText;\n    if (!online)            { status = 'offline';      statusText = b.availability === 'offline' ? 'Mất kết nối (LWT)' : 'Mất kết nối (quá 30 s)'; }\n    else if (full)          { status = 'full';         statusText = 'Đầy – cần thu gom'; }\n    else if (!b.sensor_ok)  { status = 'sensor_error'; statusText = 'Lỗi cảm biến mức rác'; }\n    else                    { status = 'normal';       statusText = 'Bình thường'; }\n\n    // Thông báo khi trạng thái đổi (không báo lần đầu thấy thùng)\n    const before = prevStatus[id];\n    if (before && before !== status) {\n        if (status === 'full')         notes.push('⚠️ ' + id + ' đã đầy ' + b.fill_level + '% – cần thu gom');\n        if (status === 'offline')      notes.push('📴 ' + id + ' mất kết nối');\n        if (status === 'sensor_error') notes.push('🛠 ' + id + ' lỗi cảm biến mức rác');\n        if (before === 'offline' && status !== 'offline') notes.push('✅ ' + id + ' đã kết nối lại');\n        if (before === 'full' && status === 'normal')     notes.push('✅ ' + id + ' đã được thu gom');\n    }\n    prevStatus[id] = status;\n\n    return {\n        bin_id: id,\n        fill_level: b.fill_level,\n        fill_text: (typeof b.fill_level === 'number') ? b.fill_level + '%' : '—',\n        bar: (typeof b.fill_level === 'number') ? b.fill_level : 0,\n        lid_text: b.lid_status === 'open' ? 'Mở' : (b.lid_status === 'closed' ? 'Đóng' : '—'),\n        warning: full,\n        online: online,\n        sensor_ok: b.sensor_ok !== false,\n        simulated: b.simulated === true,\n        source: b.source || 'esp32',\n        source_text: ({ sim3d: 'Mô phỏng 3D', wokwi: 'Wokwi', esp32: 'ESP32 thật', sim: 'Thùng ảo (flow)' })[b.source] || b.source || 'ESP32 thật',\n        hand_text: b.hand_detected ? 'Có người' : '',\n        status: status,\n        status_text: statusText,\n        rssi_text: (typeof b.rssi === 'number') ? b.rssi + ' dBm' : '—',\n        last_text: clock(b.last_seen) + ' (' + ago(b.last_seen) + ')'\n    };\n});\nflow.set('prevStatus', prevStatus);\n\n// Ưu tiên hiển thị: đầy -> mất kết nối -> lỗi cảm biến -> bình thường; cùng nhóm thì % cao trước\nconst rank = { full: 0, offline: 1, sensor_error: 2, normal: 3 };\nlist.sort(function (a, b) {\n    return (rank[a.status] - rank[b.status]) || ((b.bar || 0) - (a.bar || 0)) || (a.bin_id < b.bin_id ? -1 : 1);\n});\n\nconst summary = {\n    total: list.length,\n    normal: list.filter(function (x) { return x.status === 'normal'; }).length,\n    full: list.filter(function (x) { return x.status === 'full'; }).length,\n    offline: list.filter(function (x) { return x.status === 'offline'; }).length,\n    sensor_error: list.filter(function (x) { return x.status === 'sensor_error'; }).length,\n    collect: list.filter(function (x) { return x.warning; }).length\n};\n// Cần thu gom: thùng có cảnh báo đầy (kể cả thùng đang mất kết nối nhưng lần cuối báo đầy)\nconst collect = list.filter(function (x) { return x.warning; });\n\n// Phản hồi lệnh gần nhất (từ smartbin/<id>/response) để hiện trên Dashboard\nconst responses = (flow.get('responses') || []).slice(0, 6).map(function (r) {\n    return Object.assign({}, r, { time_text: clock(r.at) });\n});\nconst out1 = { payload: { summary: summary, bins: list, collect: collect, responses: responses, updated: clock(now) } };\nconst out2 = notes.length ? { payload: notes.join('<br>'), topic: 'Smart Trash Bin' } : null;\n\n// Danh sách cho ô \"Chọn thùng\" - chỉ gửi khi thay đổi để không làm mất lựa chọn của người dùng\nconst ids = Object.keys(bins).sort();\nlet out3 = null;\nif (ids.join(',') !== (flow.get('dropdownIds') || '')) {\n    flow.set('dropdownIds', ids.join(','));\n    out3 = { options: ids, payload: flow.get('selectedBin') || '' };\n}\nreturn [out1, out2, out3];\n",
+    "outputs": 3,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 690,
+    "y": 200,
+    "wires": [
+      [
+        "sb_ui_tpl"
+      ],
+      [
+        "sb_ui_toast"
+      ],
+      [
+        "sb_ui_dd"
+      ]
+    ]
+  },
+  {
+    "id": "sb_dbg",
+    "type": "debug",
+    "z": "sb_tab_dash",
+    "name": "MQTT thô (bật khi cần)",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 430,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "sb_ui_tpl",
+    "type": "ui_template",
+    "z": "sb_tab_dash",
+    "group": "sb_ui_grp",
+    "name": "Bảng giám sát",
+    "order": 1,
+    "width": "0",
+    "height": "0",
+    "format": "<style>\n  .sb { font-family: Arial, Helvetica, sans-serif; color: #0f2747; width: 100%; }\n  .sb h2 { margin: 4px 0 2px; font-size: 20px; }\n  .sb .sub { color: #5b6b82; font-size: 12px; margin-bottom: 12px; }\n  .sb .kpis { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }\n  .sb .kpi { flex: 1 1 140px; border: 1px solid #d8e0ec; border-radius: 8px; padding: 10px 12px; background: #fff; }\n  .sb .kpi .v { font-size: 28px; font-weight: bold; }\n  .sb .kpi .l { font-size: 12px; color: #5b6b82; }\n  .sb .kpi.full .v { color: #c62828; } .sb .kpi.off .v { color: #6b7280; } .sb .kpi.ok .v { color: #2e7d32; }\n  .sb h3 { font-size: 15px; margin: 12px 0 6px; }\n  .sb .collect { display: flex; flex-wrap: wrap; gap: 8px; }\n  .sb .chip { background: #fdecea; border: 1px solid #f5c2c0; color: #b71c1c; border-radius: 14px; padding: 4px 10px; font-size: 13px; }\n  .sb .empty { color: #2e7d32; font-size: 13px; }\n  .sb table { width: 100%; border-collapse: collapse; font-size: 13px; background: #fff; }\n  .sb th { text-align: left; background: #eef3fa; padding: 6px 8px; border-bottom: 1px solid #d8e0ec; }\n  .sb td { padding: 6px 8px; border-bottom: 1px solid #edf1f7; vertical-align: middle; }\n  .sb .bar { width: 120px; height: 10px; background: #edf1f7; border-radius: 5px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }\n  .sb .bar span { display: block; height: 100%; background: #1565c0; }\n  .sb tr.full .bar span { background: #c62828; }\n  .sb .badge { border-radius: 10px; padding: 2px 8px; font-size: 12px; white-space: nowrap; }\n  .sb .b-normal { background: #e8f5e9; color: #1b5e20; } .sb .b-full { background: #fdecea; color: #b71c1c; }\n  .sb .b-offline { background: #eceff1; color: #455a64; } .sb .b-sensor_error { background: #fff3e0; color: #e65100; }\n  .sb tr.offline td { color: #8a94a6; }\n  .sb .kpi.sen .v { color: #e65100; }\n  .sb .muted { color: #8a94a6; font-size: 12px; }\n  .sb .src { font-size: 11px; border-radius: 6px; padding: 1px 6px; white-space: nowrap; }\n  .sb .src-esp32 { background: #e3f2fd; color: #0d47a1; } .sb .src-wokwi { background: #ede7f6; color: #4527a0; }\n  .sb .src-sim3d { background: #e0f2f1; color: #00695c; } .sb .src-sim { background: #f3e5f5; color: #6a1b9a; }\n  .sb .sim { font-size: 11px; color: #6a1b9a; border: 1px dashed #b39ddb; border-radius: 6px; padding: 0 4px; margin-left: 4px; }\n</style>\n<div class=\"sb\">\n  <h2>Giám sát thùng rác thông minh</h2>\n  <div class=\"sub\">Cập nhật lúc {{msg.payload.updated}} · Mất kết nối = nhận Last Will \"offline\" hoặc quá 30 s không có dữ liệu · Ngưỡng đầy ≥ 90% · Nguồn: ESP32 thật / Wokwi / Mô phỏng 3D</div>\n\n  <div class=\"kpis\">\n    <div class=\"kpi\"><div class=\"v\">{{msg.payload.summary.total}}</div><div class=\"l\">Tổng số thùng</div></div>\n    <div class=\"kpi ok\"><div class=\"v\">{{msg.payload.summary.normal}}</div><div class=\"l\">Bình thường</div></div>\n    <div class=\"kpi full\"><div class=\"v\">{{msg.payload.summary.full}}</div><div class=\"l\">Đầy (≥ 90%)</div></div>\n    <div class=\"kpi off\"><div class=\"v\">{{msg.payload.summary.offline}}</div><div class=\"l\">Mất kết nối</div></div>\n    <div class=\"kpi full\"><div class=\"v\">{{msg.payload.summary.collect}}</div><div class=\"l\">Cần thu gom</div></div>\n    <div class=\"kpi sen\"><div class=\"v\">{{msg.payload.summary.sensor_error}}</div><div class=\"l\">Lỗi cảm biến</div></div>\n  </div>\n\n  <h3>Cần thu gom ({{msg.payload.collect.length}})</h3>\n  <div class=\"collect\">\n    <div class=\"empty\" ng-if=\"!msg.payload.collect.length\">Không có thùng nào cần thu gom</div>\n    <div class=\"chip\" ng-repeat=\"c in msg.payload.collect\">{{c.bin_id}} · {{c.fill_text}}<span ng-if=\"!c.online\"> · mất kết nối, kiểm tra tại chỗ</span></div>\n  </div>\n\n  <h3>Danh sách thùng</h3>\n  <table>\n    <tr><th>Mã thùng</th><th>Nguồn</th><th>Mức đầy</th><th>Nắp</th><th>Cảnh báo</th><th>Trạng thái</th><th>Wi-Fi</th><th>Cập nhật gần nhất</th></tr>\n    <tr ng-repeat=\"b in msg.payload.bins\" ng-class=\"b.status\">\n      <td><b>{{b.bin_id}}</b></td>\n      <td><span class=\"src src-{{b.source}}\">{{b.source_text}}</span></td>\n      <td><span class=\"bar\"><span ng-style=\"{width: b.bar + '%'}\"></span></span>{{b.fill_text}}</td>\n      <td>{{b.lid_text}}<span class=\"muted\" ng-if=\"b.hand_text\"> · {{b.hand_text}}</span></td>\n      <td><span class=\"badge b-full\" ng-if=\"b.warning\">LED + buzzer BẬT</span><span class=\"muted\" ng-if=\"!b.warning\">—</span></td>\n      <td><span class=\"badge b-{{b.status}}\">{{b.status_text}}</span></td>\n      <td>{{b.rssi_text}}</td>\n      <td>{{b.last_text}}</td>\n    </tr>\n    <tr ng-if=\"!msg.payload.bins.length\"><td colspan=\"8\">Chưa nhận được dữ liệu từ thùng nào. Kiểm tra ESP32 và kết nối MQTT.</td></tr>\n  </table>\n\n  <h3>Phản hồi lệnh gần nhất</h3>\n  <div class=\"empty\" ng-if=\"!msg.payload.responses.length\" style=\"color:#5b6b82\">Chưa gửi lệnh nào. Dùng nhóm \"Điều khiển\" bên dưới.</div>\n  <table ng-if=\"msg.payload.responses.length\">\n    <tr><th>Lúc</th><th>Thùng</th><th>Lệnh</th><th>Kết quả</th><th>Chi tiết</th><th>Thời gian phản hồi</th></tr>\n    <tr ng-repeat=\"r in msg.payload.responses\">\n      <td>{{r.time_text}}</td><td>{{r.bin_id}}</td><td>{{r.cmd}}</td>\n      <td><span class=\"badge\" ng-class=\"r.ok ? 'b-normal' : 'b-full'\">{{r.ok ? 'OK' : 'Từ chối'}}</span></td>\n      <td>{{r.detail}}</td><td>{{r.latency_ms !== null ? r.latency_ms + ' ms' : '—'}}</td>\n    </tr>\n  </table>\n</div>\n",
+    "storeOutMessages": true,
+    "fwdInMessages": false,
+    "resendOnRefresh": true,
+    "templateScope": "local",
+    "className": "",
+    "x": 960,
+    "y": 160,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "sb_ui_toast",
+    "type": "ui_toast",
+    "z": "sb_tab_dash",
+    "position": "top right",
+    "displayTime": "6",
+    "highlight": "",
+    "sendall": true,
+    "outputs": 0,
+    "ok": "OK",
+    "cancel": "",
+    "raw": true,
+    "className": "",
+    "topic": "",
+    "name": "Thông báo",
+    "x": 950,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "sb_c3",
+    "type": "comment",
+    "z": "sb_tab_dash",
+    "name": "ĐIỀU KHIỂN v5: nút -> POST /api/commands của Server IoT (server thêm mã phiên) -> thiết bị trả lời ở .../response",
+    "info": "Node-RED không publish lên topic cmd. Server IoT phải đang chạy (npm start hoặc npm run local).",
+    "x": 470,
+    "y": 380,
+    "wires": []
+  },
+  {
+    "id": "sb_ui_dd",
+    "type": "ui_dropdown",
+    "z": "sb_tab_dash",
+    "name": "Chọn thùng",
+    "label": "Thùng",
+    "tooltip": "",
+    "place": "Chọn thùng...",
+    "group": "sb_ui_grp_ctl",
+    "order": 1,
+    "width": "6",
+    "height": "1",
+    "passthru": false,
+    "multiple": false,
+    "options": [],
+    "payload": "",
+    "topic": "select",
+    "topicType": "str",
+    "className": "",
+    "x": 690,
+    "y": 440,
+    "wires": [
+      [
+        "sb_f_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "sb_ui_open",
+    "type": "ui_button",
+    "z": "sb_tab_dash",
+    "name": "Mở nắp",
+    "group": "sb_ui_grp_ctl",
+    "order": 2,
+    "width": "4",
+    "height": "1",
+    "passthru": false,
+    "label": "Mở nắp (10 s)",
+    "tooltip": "",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "lock_open",
+    "payload": "open_lid",
+    "payloadType": "str",
+    "topic": "cmd",
+    "topicType": "str",
+    "x": 150,
+    "y": 440,
+    "wires": [
+      [
+        "sb_f_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "sb_ui_close",
+    "type": "ui_button",
+    "z": "sb_tab_dash",
+    "name": "Đóng nắp",
+    "group": "sb_ui_grp_ctl",
+    "order": 3,
+    "width": "3",
+    "height": "1",
+    "passthru": false,
+    "label": "Đóng nắp",
+    "tooltip": "",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "lock",
+    "payload": "close_lid",
+    "payloadType": "str",
+    "topic": "cmd",
+    "topicType": "str",
+    "x": 150,
+    "y": 480,
+    "wires": [
+      [
+        "sb_f_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "sb_ui_pingone",
+    "type": "ui_button",
+    "z": "sb_tab_dash",
+    "name": "Ping thùng chọn",
+    "group": "sb_ui_grp_ctl",
+    "order": 4,
+    "width": "3",
+    "height": "1",
+    "passthru": false,
+    "label": "Ping thùng này",
+    "tooltip": "",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "wifi_tethering",
+    "payload": "ping",
+    "payloadType": "str",
+    "topic": "cmd",
+    "topicType": "str",
+    "x": 160,
+    "y": 520,
+    "wires": [
+      [
+        "sb_f_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "sb_f_cmd",
+    "type": "function",
+    "z": "sb_tab_dash",
+    "name": "Tạo lệnh v5 (gọi API server)",
+    "func": "// [Function] v5 - Điều khiển MỘT thùng từ Dashboard Node-RED\n//   msg.topic = \"select\" (ô Chọn thùng) -> nhớ thùng đang chọn\n//   msg.topic = \"cmd\"    (các nút)      -> payload = \"ping\" | \"open_lid\" | \"close_lid\"\n// Firmware v5 chỉ nhận lệnh có MÃ PHIÊN (key) do Server IoT cấp lúc xác thực thiết bị.\n// Node-RED KHÔNG giữ mã phiên, nên gửi lệnh qua API của server:\n//   POST <SMARTBIN_API_URL>/api/commands {\"bin_id\",\"cmd\"}  (HTTP Basic, mật khẩu = DASHBOARD_PASSWORD)\n// Server thêm mã phiên, publish smartbin/<id>/cmd (QoS 1, không retained) và trả {\"req_id\"}.\n// Thiết bị trả lời ở smartbin/<id>/response -> node \"Lưu phản hồi lệnh\" ghép theo req_id.\nconst ALLOWED = ['ping', 'open_lid', 'close_lid'];\nif (msg.topic === 'select') {\n    flow.set('selectedBin', String(msg.payload || ''));\n    node.status({ fill: 'grey', shape: 'ring', text: 'đang chọn: ' + (msg.payload || '—') });\n    return null;\n}\nconst id = flow.get('selectedBin');\nconst cmd = String(msg.payload || '');\nif (!id) { node.warn('Chưa chọn thùng'); return [null, { payload: 'Hãy chọn thùng trước khi gửi lệnh', topic: 'Smart Trash Bin' }]; }\nif (ALLOWED.indexOf(cmd) < 0) { node.warn('Lệnh không hợp lệ: ' + cmd); return null; }\nconst base = String(env.get('SMARTBIN_API_URL') || 'http://127.0.0.1:3080').replace(/\\/$/, '');\nconst headers = { 'Content-Type': 'application/json' };\nconst pass = env.get('DASHBOARD_PASSWORD');\nif (pass) headers.Authorization = 'Basic ' + Buffer.from('nodered:' + pass).toString('base64');\nnode.status({ fill: 'blue', shape: 'dot', text: cmd + ' -> ' + id });\nreturn [{ method: 'POST', url: base + '/api/commands', headers: headers,\n    payload: JSON.stringify({ bin_id: id, cmd: cmd }), bin_id: id, cmd: cmd, sent_at: Date.now() }, null];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 480,
+    "wires": [
+      [
+        "sb_http_cmd"
+      ],
+      [
+        "sb_ui_toast"
+      ]
+    ]
+  },
+  {
+    "id": "sb_ui_btn",
+    "type": "ui_button",
+    "z": "sb_tab_dash",
+    "name": "Ping tất cả thùng",
+    "group": "sb_ui_grp_ctl",
+    "order": 5,
+    "width": "4",
+    "height": "1",
+    "passthru": false,
+    "label": "Ping tất cả thùng",
+    "tooltip": "",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "refresh",
+    "payload": "ping",
+    "payloadType": "str",
+    "topic": "",
+    "topicType": "str",
+    "x": 170,
+    "y": 580,
+    "wires": [
+      [
+        "sb_f_ping"
+      ]
+    ]
+  },
+  {
+    "id": "sb_f_ping",
+    "type": "function",
+    "z": "sb_tab_dash",
+    "name": "Ping tất cả v5 (gọi API server)",
+    "func": "// [Function] v5 - Nút \"Ping tất cả thùng\": gửi lệnh ping qua API Server IoT cho MỌI thùng đã biết\n// (server thêm mã phiên; Node-RED không publish thẳng lên topic cmd).\nconst bins = flow.get('bins') || {};\nconst base = String(env.get('SMARTBIN_API_URL') || 'http://127.0.0.1:3080').replace(/\\/$/, '');\nconst headers = { 'Content-Type': 'application/json' };\nconst pass = env.get('DASHBOARD_PASSWORD');\nif (pass) headers.Authorization = 'Basic ' + Buffer.from('nodered:' + pass).toString('base64');\nconst msgs = Object.keys(bins)\n    .filter(function (id) { return bins[id].source !== 'sim'; })\n    .map(function (id) {\n        return { method: 'POST', url: base + '/api/commands', headers: Object.assign({}, headers),\n            payload: JSON.stringify({ bin_id: id, cmd: 'ping' }), bin_id: id, cmd: 'ping', sent_at: Date.now() };\n    });\nif (msgs.length === 0) node.warn('Chưa có thùng nào để ping (chưa nhận telemetry từ thùng nào)');\nelse node.status({ fill: 'blue', shape: 'dot', text: 'đã ping ' + msgs.length + ' thùng lúc ' + new Date().toLocaleTimeString() });\nreturn [msgs];\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 420,
+    "y": 580,
+    "wires": [
+      [
+        "sb_http_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "sb_c4",
+    "type": "comment",
+    "z": "sb_tab_dash",
+    "name": "MÔ PHỎNG 3D: mở http://127.0.0.1:1880/sim3d (nội dung = 09_Mo_Phong_3D/index.html)",
+    "info": "",
+    "x": 360,
+    "y": 660,
+    "wires": []
+  },
+  {
+    "id": "sb_http_sim",
+    "type": "http in",
+    "z": "sb_tab_dash",
+    "name": "GET /sim3d",
+    "url": "/sim3d",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 140,
+    "y": 700,
+    "wires": [
+      [
+        "sb_tpl_sim"
+      ]
+    ]
+  },
+  {
+    "id": "sb_tpl_sim",
+    "type": "template",
+    "z": "sb_tab_dash",
+    "name": "Trang mô phỏng 3D",
+    "field": "payload",
+    "fieldType": "msg",
+    "format": "html",
+    "syntax": "plain",
+    "template": "<!doctype html>\n<html lang=\"vi\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Smart Trash Bin – Mô phỏng 3D</title>\n<style>\n  :root { --ink:#0f2747; --muted:#5b6b82; --line:#d8e0ec; --bg:#f4f7fb; --card:#fff; --blue:#1f3a8a;\n          --ok:#1b5e20; --okbg:#e8f5e9; --full:#b71c1c; --fullbg:#fdecea; --off:#455a64; --offbg:#eceff1; --sen:#e65100; --senbg:#fff3e0; }\n  * { box-sizing: border-box; }\n  html, body { margin: 0; height: 100%; font-family: Arial, Helvetica, sans-serif; color: var(--ink); background: var(--bg); }\n  .app { display: grid; grid-template-columns: 360px 1fr; grid-template-rows: 100%; height: 100vh; }\n  aside { overflow-y: auto; padding: 12px 14px; background: var(--card); border-right: 1px solid var(--line); }\n  h1 { font-size: 17px; margin: 2px 0 2px; } h2 { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--blue); }\n  .sub { color: var(--muted); font-size: 12px; }\n  label { display: block; font-size: 12px; color: var(--muted); margin: 6px 0 2px; }\n  input[type=text], input[type=password], select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; color: var(--ink); }\n  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }\n  button { font: inherit; font-size: 13px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }\n  button:hover:not(:disabled) { border-color: var(--blue); }\n  button:disabled { opacity: .45; cursor: not-allowed; }\n  button.primary { background: var(--blue); color: #fff; border-color: var(--blue); }\n  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }\n  .bins { display: grid; gap: 6px; }\n  .bin { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; text-align: left; align-items: center; }\n  .bin.on { border: 2px solid var(--blue); background: #eef3fa; }\n  .bin .st { grid-column: 1 / -1; justify-self: start; }\n  .pct { font-weight: bold; }\n  .bin .tag { justify-self: start; }\n  .tag { font-size: 11px; color: #6a1b9a; border: 1px dashed #b39ddb; border-radius: 6px; padding: 0 4px; }\n  .st { border-radius: 10px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }\n  .st.normal { background: var(--okbg); color: var(--ok); } .st.full { background: var(--fullbg); color: var(--full); }\n  .st.offline { background: var(--offbg); color: var(--off); } .st.sensor { background: var(--senbg); color: var(--sen); }\n  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }\n  th { text-align: left; color: var(--muted); font-weight: normal; padding: 3px 4px; width: 46%; }\n  td { padding: 3px 4px; border-bottom: 1px solid #edf1f7; }\n  .muted { color: var(--muted); }\n  ul#events { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); }\n  main { position: relative; overflow: hidden; }\n  #view { position: absolute; inset: 0; }\n  .no3d { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); padding: 30px; font-size: 14px; }\n  .legend { position: absolute; left: 12px; top: 10px; background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); }\n  #logbox { position: absolute; right: 10px; bottom: 10px; width: min(560px, 60%); max-height: 34%; overflow-y: auto; background: rgba(255,255,255,.95);\n            border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 11.5px/1.45 Consolas, monospace; }\n  #logbox .l { word-break: break-all; }\n  #logbox .l span { color: var(--muted); } .l.out b { color: #1565c0; } .l.in b { color: #2e7d32; } .l.sys { color: var(--muted); }\n  .bin-label { background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font-size: 12px;\n               text-align: center; line-height: 1.45; white-space: nowrap; box-shadow: 0 1px 4px rgba(15,39,71,.12); }\n  .bin-label[data-status=full] { border-color: #f5c2c0; } .bin-label[data-status=offline] { opacity: .8; }\n  @media (max-width: 820px) { .app { grid-template-columns: 1fr; grid-template-rows: auto 70vh; } aside { border-right: 0; } #logbox { width: calc(100% - 20px); } }\n</style>\n<script type=\"importmap\">\n{ \"imports\": {\n    \"three\": \"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js\",\n    \"three/addons/\": \"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/\" } }\n</script>\n</head>\n<body>\n<div class=\"app\">\n  <aside>\n    <h1>Smart Trash Bin – Mô phỏng 3D</h1>\n    <div class=\"sub\">3 thùng mô phỏng (BIN001–BIN003), mỗi thùng là một MQTT client riêng. Thiết bị thật/Wokwi hiện thành bản sao số màu tím.</div>\n\n    <h2>1. Kết nối MQTT broker</h2>\n    <label for=\"preset\">Broker</label>\n    <select id=\"preset\">\n      <option value=\"\">— chọn mẫu —</option>\n      <option value=\"hivemq\">HiveMQ Cloud (WebSocket TLS, cổng 8884)</option>\n      <option value=\"local\">Broker cục bộ dự phòng (ws, cổng 8083)</option>\n    </select>\n    <label for=\"url\">URL WebSocket</label>\n    <input id=\"url\" type=\"text\" spellcheck=\"false\">\n    <div class=\"grid2\">\n      <div><label for=\"user\">Username</label><input id=\"user\" type=\"text\" autocomplete=\"username\"></div>\n      <div><label for=\"pass\">Password</label><input id=\"pass\" type=\"password\" autocomplete=\"current-password\"></div>\n    </div>\n    <label class=\"row\" style=\"color:var(--ink)\"><input id=\"remember\" type=\"checkbox\"> Ghi nhớ mật khẩu trên máy này</label>\n    <div class=\"row\" style=\"margin-top:6px\">\n      <button id=\"btn-connect\" class=\"primary\">Kết nối</button>\n      <button id=\"btn-disconnect\">Ngắt</button>\n      <button id=\"btn-forget\">Xóa thông tin đã lưu</button>\n    </div>\n    <div style=\"margin-top:6px\" id=\"connstate\"></div>\n\n    <h2>2. Chọn thùng</h2>\n    <div class=\"bins\" id=\"bins\"></div>\n\n    <h2>3. Điều khiển thùng đang chọn</h2>\n    <div class=\"grid2\">\n      <button data-act=\"approach\">Approach Bin</button>\n      <button data-act=\"addTrash\">Add Trash (+10%)</button>\n      <button data-act=\"openLid\">Open Lid</button>\n      <button data-act=\"closeLid\">Close Lid</button>\n      <button data-act=\"full\">Simulate Full (95%)</button>\n      <button data-act=\"reset\">Reset Bin (thu gom)</button>\n      <button data-act=\"offline\" id=\"btn-offline\">Simulate Offline</button>\n      <button data-act=\"sensor\" id=\"btn-sensor\">Lỗi cảm biến</button>\n    </div>\n    <label for=\"fill\">Mức rác thực trong thùng: <b id=\"fillv\">0%</b></label>\n    <input id=\"fill\" type=\"range\" min=\"0\" max=\"100\" step=\"1\" style=\"width:100%\" data-act=\"fill\">\n    <label class=\"row\" style=\"color:var(--ink)\"><input id=\"sound\" type=\"checkbox\"> Phát âm buzzer khi có thùng đầy</label>\n\n    <h2>4. Trạng thái</h2>\n    <table id=\"info\"></table>\n    <h2>Sự kiện gần đây</h2>\n    <ul id=\"events\"></ul>\n  </aside>\n  <main>\n    <div id=\"view\"></div>\n    <div class=\"legend\">Kéo chuột để xoay · cuộn để phóng to · bấm vào thùng để chọn · vòng tròn trước thùng = vùng cảm biến</div>\n    <div id=\"logbox\"><div id=\"log\"></div></div>\n  </main>\n</div>\n<script type=\"module\">\n// =====================================================================\n// scene.js - CẢNH 3D (Three.js r160): thùng rác, nắp, mức rác, LED, vùng cảm biến, người dùng\n// Chỉ VẼ trạng thái. Mọi quyết định (mở/đóng nắp, % đầy, cảnh báo) nằm ở bin_sim.js.\n// =====================================================================\nimport * as THREE from 'three';\nimport { OrbitControls } from 'three/addons/controls/OrbitControls.js';\nimport { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';\n\nconst BIN_H = 1.1, BIN_R = 0.45, ZONE_Z = 1.05, SPAWN_Z = 3.6;\n\nclass SmartBinScene {\n  constructor(container, onPick) {\n    this.container = container; this.onPick = onPick;\n    this.views = new Map();           // id -> view\n    const w = container.clientWidth, h = container.clientHeight;\n\n    this.renderer = new THREE.WebGLRenderer({ antialias: true });\n    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));\n    this.renderer.setSize(w, h);\n    this.renderer.shadowMap.enabled = true;\n    container.appendChild(this.renderer.domElement);\n\n    this.labels = new CSS2DRenderer();\n    this.labels.setSize(w, h);\n    Object.assign(this.labels.domElement.style, { position: 'absolute', top: '0', left: '0', pointerEvents: 'none' });\n    container.appendChild(this.labels.domElement);\n\n    this.scene = new THREE.Scene();\n    this.scene.background = new THREE.Color(0xf4f7fb);\n    this.camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 200);\n    this.camera.position.set(2.5, 5.2, 10.5);\n    this.controls = new OrbitControls(this.camera, this.renderer.domElement);\n    this.controls.target.set(1.5, 0.6, 0.6);\n    this.controls.maxPolarAngle = Math.PI * 0.49;\n    this.controls.enableDamping = true;\n\n    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c4d6, 0.9));\n    const sun = new THREE.DirectionalLight(0xffffff, 1.6);\n    sun.position.set(6, 10, 7); sun.castShadow = true;\n    sun.shadow.mapSize.set(2048, 2048);\n    Object.assign(sun.shadow.camera, { left: -12, right: 14, top: 10, bottom: -8 });\n    this.scene.add(sun);\n\n    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ color: 0xe3e8ef }));\n    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;\n    this.scene.add(ground);\n    const grid = new THREE.GridHelper(60, 60, 0xc9d2de, 0xd8dee7); grid.position.y = 0.002;\n    this.scene.add(grid);\n\n    this.raycaster = new THREE.Raycaster(); this.pointer = new THREE.Vector2();\n    this.renderer.domElement.addEventListener('pointerdown', e => this._pick(e));\n    window.addEventListener('resize', () => this.resize());\n    this.clock = new THREE.Clock();\n  }\n\n  resize() {\n    const w = this.container.clientWidth, h = this.container.clientHeight;\n    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();\n    this.renderer.setSize(w, h); this.labels.setSize(w, h);\n  }\n\n  _pick(e) {\n    const r = this.renderer.domElement.getBoundingClientRect();\n    this.pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);\n    this.raycaster.setFromCamera(this.pointer, this.camera);\n    const meshes = [];\n    for (const v of this.views.values()) v.group.traverse(o => { if (o.isMesh) { o.userData.binId = v.id; meshes.push(o); } });\n    const hit = this.raycaster.intersectObjects(meshes, false)[0];\n    if (hit) this.onPick(hit.object.userData.binId);\n  }\n\n  /** Tạo một thùng. kind = 'sim' (thùng 3D điều khiển được) | 'twin' (bản sao ESP32 thật/Wokwi) */\n  addBin(id, x, color, kind = 'sim') {\n    const g = new THREE.Group(); g.position.set(x, 0, 0);\n    const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide });\n    const body = new THREE.Mesh(new THREE.CylinderGeometry(BIN_R, BIN_R * 0.85, BIN_H, 40, 1, true), bodyMat);\n    body.position.y = BIN_H / 2; body.castShadow = true; g.add(body);\n    const bottom = new THREE.Mesh(new THREE.CircleGeometry(BIN_R * 0.85, 40), bodyMat);\n    bottom.rotation.x = -Math.PI / 2; bottom.position.y = 0.01; g.add(bottom);\n    const rim = new THREE.Mesh(new THREE.TorusGeometry(BIN_R, 0.025, 8, 48), new THREE.MeshStandardMaterial({ color: 0x334155 }));\n    rim.rotation.x = Math.PI / 2; rim.position.y = BIN_H; g.add(rim);\n\n    // Rác bên trong: chiều cao = % đầy THỰC\n    const trashMat = new THREE.MeshStandardMaterial({ color: 0x6b5b45, roughness: 1 });\n    const trash = new THREE.Mesh(new THREE.CylinderGeometry(BIN_R * 0.93, BIN_R * 0.83, 1, 32), trashMat);\n    trash.position.y = 0.01; trash.scale.y = 0.001; g.add(trash);\n\n    // Nắp: bản lề ở mép sau\n    const hinge = new THREE.Group(); hinge.position.set(0, BIN_H + 0.02, -BIN_R); g.add(hinge);\n    const lid = new THREE.Mesh(new THREE.CylinderGeometry(BIN_R + 0.03, BIN_R + 0.03, 0.06, 40),\n      new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.75), roughness: 0.4 }));\n    lid.position.set(0, 0.03, BIN_R); lid.castShadow = true; hinge.add(lid);\n\n    // Hộp điện tử phía trước: ESP32 + HC-SR04 (2 \"mắt\") + LED + buzzer\n    const box = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.2, 0.08), new THREE.MeshStandardMaterial({ color: 0x1f2937 }));\n    box.position.set(0, BIN_H - 0.18, BIN_R - 0.01); g.add(box);\n    const eyeMat = new THREE.MeshStandardMaterial({ color: 0xc0c7d1, metalness: 0.6, roughness: 0.3 });\n    for (const dx of [-0.09, 0.09]) {\n      const eye = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.05, 20), eyeMat);\n      eye.rotation.x = Math.PI / 2; eye.position.set(dx, BIN_H - 0.18, BIN_R + 0.05); g.add(eye);\n    }\n    const ledMat = new THREE.MeshStandardMaterial({ color: 0x5b0d0d, emissive: 0x000000 });\n    const led = new THREE.Mesh(new THREE.SphereGeometry(0.035, 16, 12), ledMat);\n    led.position.set(0.13, BIN_H - 0.05, BIN_R + 0.01); g.add(led);\n    const ledLight = new THREE.PointLight(0xff2020, 0, 1.6); ledLight.position.copy(led.position).add(new THREE.Vector3(0, 0, 0.1)); g.add(ledLight);\n\n    // Vùng phát hiện người dùng (≤ 20 cm trên mạch thật; phóng to cho dễ nhìn)\n    const zoneMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.18, depthWrite: false });\n    const zone = new THREE.Mesh(new THREE.CircleGeometry(0.55, 40), zoneMat);\n    zone.rotation.x = -Math.PI / 2; zone.position.set(0, 0.006, ZONE_Z); g.add(zone);\n    if (kind === 'twin') zone.visible = false;\n\n    // Vòng chọn\n    const sel = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.8, 48), new THREE.MeshBasicMaterial({ color: 0x1f3a8a, transparent: true, opacity: 0.85 }));\n    sel.rotation.x = -Math.PI / 2; sel.position.y = 0.008; sel.visible = false; g.add(sel);\n\n    // Người dùng (chỉ thùng mô phỏng)\n    const person = new THREE.Group();\n    const skin = new THREE.MeshStandardMaterial({ color: 0xf2c6a0 }), shirt = new THREE.MeshStandardMaterial({ color: 0x2563eb });\n    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.6, 6, 12), shirt); torso.position.y = 0.95; torso.castShadow = true;\n    const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 20, 16), skin); head.position.y = 1.55; head.castShadow = true;\n    const legMat = new THREE.MeshStandardMaterial({ color: 0x334155 });\n    const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.5, 4, 8), legMat); legL.position.set(-0.08, 0.32, 0);\n    const legR = legL.clone(); legR.position.x = 0.08;\n    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.45, 4, 8), shirt); arm.position.set(0.22, 1.05, -0.12); arm.rotation.x = -0.9;\n    person.add(torso, head, legL, legR, arm);\n    person.position.set(0, 0, SPAWN_Z); person.rotation.y = Math.PI; person.visible = false;\n    g.add(person);\n    const bag = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.8 }));\n    bag.visible = false; g.add(bag);\n\n    // Nhãn nổi\n    const el = document.createElement('div'); el.className = 'bin-label';\n    const label = new CSS2DObject(el); label.position.set(0, BIN_H + 0.95, 0); g.add(label);\n\n    this.scene.add(g);\n    const v = { id, kind, group: g, body, bodyMat, baseColor: new THREE.Color(color), trash, hinge, ledMat, ledLight, zone, zoneMat, sel, person, legL, legR,\n      bag, el, lidAngle: 0, trashH: 0, personZ: SPAWN_Z, personTarget: SPAWN_Z, onArrive: null, bagT: -1, onBag: null };\n    this.views.set(id, v);\n    return v;\n  }\n\n  /** Người dùng đi tới (true) hoặc đi ra (false). onArrive gọi khi tới nơi. */\n  walk(id, toBin, onArrive) {\n    const v = this.views.get(id); if (!v) return;\n    v.person.visible = true;\n    v.personTarget = toBin ? ZONE_Z + 0.35 : SPAWN_Z;\n    v.onArrive = onArrive || null;\n  }\n  isPersonInZone(id) { const v = this.views.get(id); return !!v && v.person.visible && Math.abs(v.personZ - ZONE_Z) < 0.75; }\n  dropBag(id, onDone) { const v = this.views.get(id); if (!v) return; v.bag.visible = true; v.bagT = 0; v.onBag = onDone; }\n  select(id) { for (const v of this.views.values()) v.sel.visible = (v.id === id); }\n\n  /** Cập nhật hình theo trạng thái. s = {actualFill, lidOpen, warning, online, sensorOk, hand, labelHtml} */\n  apply(id, s) {\n    const v = this.views.get(id); if (!v) return;\n    v.state = s;\n    v.el.innerHTML = s.labelHtml;\n    v.el.dataset.status = s.status || '';\n  }\n\n  frame() {\n    const dt = Math.min(this.clock.getDelta(), 0.1), t = this.clock.elapsedTime;\n    for (const v of this.views.values()) {\n      const s = v.state || {};\n      // nắp quay quanh bản lề\n      const target = s.lidOpen ? -1.75 : 0;\n      v.lidAngle += (target - v.lidAngle) * Math.min(1, dt * 6);\n      v.hinge.rotation.x = v.lidAngle;\n      // mức rác\n      const fh = Math.max(0.001, (s.actualFill || 0) / 100 * (BIN_H - 0.06));\n      v.trashH += (fh - v.trashH) * Math.min(1, dt * 4);\n      v.trash.scale.y = v.trashH; v.trash.position.y = v.trashH / 2 + 0.01;\n      // LED nháy 0,5 s khi cảnh báo (giống firmware)\n      const on = s.warning && Math.floor(t * 2) % 2 === 0;\n      v.ledMat.emissive.setHex(on ? 0xff1a1a : 0x000000); v.ledLight.intensity = on ? 2.2 : 0;\n      // màu thân: xám khi mất kết nối\n      v.bodyMat.color.copy(s.online === false ? new THREE.Color(0x9aa3ae) : v.baseColor);\n      // vùng cảm biến xanh lá khi có người\n      v.zoneMat.color.setHex(s.hand ? 0x22c55e : 0x3b82f6); v.zoneMat.opacity = s.hand ? 0.35 : 0.18;\n      // người đi bộ\n      if (v.person.visible) {\n        const d = v.personTarget - v.personZ, step = 1.6 * dt;\n        if (Math.abs(d) <= step) {\n          v.personZ = v.personTarget;\n          if (v.personTarget === SPAWN_Z) v.person.visible = false;\n          const cb = v.onArrive; v.onArrive = null; if (cb) cb();\n        } else v.personZ += Math.sign(d) * step;\n        v.person.position.z = v.personZ;\n        v.person.rotation.y = d > 0 ? 0 : Math.PI;\n        const swing = Math.abs(d) > step ? Math.sin(t * 9) * 0.5 : 0;\n        v.legL.rotation.x = swing; v.legR.rotation.x = -swing;\n      }\n      // túi rác rơi vào thùng\n      if (v.bagT >= 0) {\n        v.bagT += dt;\n        const p = Math.min(1, v.bagT / 0.7);\n        v.bag.position.set(0, 1.55 - p * 1.3, ZONE_Z * (1 - p) + 0.0);\n        if (p >= 1) { v.bag.visible = false; v.bagT = -1; const cb = v.onBag; v.onBag = null; if (cb) cb(); }\n      }\n    }\n    this.controls.update();\n    this.renderer.render(this.scene, this.camera);\n    this.labels.render(this.scene, this.camera);\n  }\n}\n\nwindow.SmartBinScene = SmartBinScene;\n</script>\n<script type=\"module\">\n// ===== mqtt_ws_client.js =====\n// =====================================================================\n// mqtt_ws_client.js - MQTT 3.1.1 CLIENT QUA WEBSOCKET (không cần thư viện)\n// Chạy trong trình duyệt (mô phỏng 3D) và trong Node.js >= 22 (kiểm thử tự động).\n// HiveMQ Cloud: wss://<cluster>.s1.eu.hivemq.cloud:8884/mqtt  (KHÔNG dùng 8883 - đó là TCP)\n// Broker dự phòng: ws://127.0.0.1:8083/mqtt (10_Cong_Cu/mini_broker.js)\n// =====================================================================\nconst te = new TextEncoder();\nconst td = new TextDecoder();\n\nfunction encLen(n) {\n  const out = [];\n  do { let d = n % 128; n = Math.floor(n / 128); if (n > 0) d |= 0x80; out.push(d); } while (n > 0);\n  return out;\n}\nfunction str(s) { const b = te.encode(s); return [b.length >> 8, b.length & 255, ...b]; }\nfunction bytes(b) { return [b.length >> 8, b.length & 255, ...b]; }\nfunction packet(type, flags, body) { return new Uint8Array([(type << 4) | flags, ...encLen(body.length), ...body]); }\n\nclass MqttWsClient {\n  /**\n   * @param {object} o url, clientId, username, password, keepalive (s), will {topic,payload,qos,retain}\n   *                   onConnect(), onMessage(topic, text, {retain, qos}), onClose(reason), onLog(dir, text)\n   */\n  constructor(o) {\n    this.o = Object.assign({ keepalive: 30, onConnect() {}, onMessage() {}, onClose() {}, onLog() {} }, o);\n    this.ws = null; this.connected = false; this.pid = 1; this.buf = new Uint8Array(0);\n    this.pingTimer = null; this.subQueue = [];\n  }\n\n  connect() {\n    const o = this.o;\n    let ws;\n    try { ws = new WebSocket(o.url, ['mqtt']); } catch (e) { o.onClose('URL không hợp lệ: ' + e.message); return; }\n    ws.binaryType = 'arraybuffer';\n    this.ws = ws;\n    ws.onopen = () => {\n      let flags = 0x02;                                       // clean session\n      const pl = [...str(o.clientId)];\n      if (o.will) {\n        flags |= 0x04 | ((o.will.qos || 0) << 3) | (o.will.retain ? 0x20 : 0);\n        pl.push(...str(o.will.topic), ...bytes(te.encode(o.will.payload)));\n      }\n      if (o.username) { flags |= 0x80; pl.push(...str(o.username)); }\n      if (o.password) { flags |= 0x40; pl.push(...str(o.password)); }\n      const vh = [...str('MQTT'), 4, flags, o.keepalive >> 8, o.keepalive & 255];\n      this._send(packet(1, 0, [...vh, ...pl]));\n    };\n    ws.onmessage = ev => this._feed(new Uint8Array(ev.data));\n    ws.onerror = () => {};\n    ws.onclose = ev => {\n      const was = this.connected;\n      this.connected = false;\n      clearInterval(this.pingTimer);\n      o.onClose(was ? 'mất kết nối' : ('không kết nối được (mã ' + ev.code + ')'));\n    };\n  }\n\n  _send(p) { if (this.ws && this.ws.readyState === 1) this.ws.send(p); }\n\n  publish(topic, payload, opt = {}) {\n    if (!this.connected) return false;\n    const qos = opt.qos ? 1 : 0;\n    const body = [...str(topic)];\n    if (qos) { body.push(this.pid >> 8, this.pid & 255); this.pid = this.pid % 65535 + 1; }\n    body.push(...te.encode(typeof payload === 'string' ? payload : JSON.stringify(payload)));\n    this._send(packet(3, (qos << 1) | (opt.retain ? 1 : 0), body));\n    this.o.onLog('out', topic + '  ' + (typeof payload === 'string' ? payload : JSON.stringify(payload)));\n    return true;\n  }\n\n  subscribe(filter, qos = 1) {\n    if (!this.connected) { this.subQueue.push([filter, qos]); return; }\n    const id = this.pid; this.pid = this.pid % 65535 + 1;\n    this._send(packet(8, 2, [id >> 8, id & 255, ...str(filter), qos ? 1 : 0]));\n  }\n\n  /** force = true: đóng socket KHÔNG gửi DISCONNECT -> broker phát Last Will (giống ESP32 mất điện) */\n  end(force = false) {\n    clearInterval(this.pingTimer);\n    if (!this.ws) return;\n    if (!force) this._send(new Uint8Array([0xE0, 0]));\n    try { this.ws.close(); } catch (e) { /* bỏ qua */ }\n  }\n\n  _feed(chunk) {\n    const b = new Uint8Array(this.buf.length + chunk.length);\n    b.set(this.buf); b.set(chunk, this.buf.length); this.buf = b;\n    for (;;) {\n      if (this.buf.length < 2) return;\n      let mult = 1, len = 0, i = 1, byte;\n      do { if (i >= this.buf.length) return; byte = this.buf[i++]; len += (byte & 127) * mult; mult *= 128; } while (byte & 128);\n      if (this.buf.length < i + len) return;\n      const h = this.buf[0], body = this.buf.slice(i, i + len);\n      this.buf = this.buf.slice(i + len);\n      this._handle(h >> 4, h & 15, body);\n    }\n  }\n\n  _handle(type, flags, b) {\n    if (type === 2) {                                           // CONNACK\n      if (b[1] !== 0) {\n        const why = { 1: 'sai phiên bản giao thức', 2: 'client id bị từ chối', 3: 'broker không sẵn sàng',\n                      4: 'sai username/password', 5: 'không có quyền' }[b[1]] || ('mã ' + b[1]);\n        this.o.onClose('broker từ chối: ' + why);\n        this.end(true);\n        return;\n      }\n      this.connected = true;\n      this.pingTimer = setInterval(() => this._send(new Uint8Array([0xC0, 0])), this.o.keepalive * 500);\n      const q = this.subQueue; this.subQueue = [];\n      q.forEach(([f, qos]) => this.subscribe(f, qos));\n      this.o.onConnect();\n    } else if (type === 3) {                                    // PUBLISH\n      const qos = (flags >> 1) & 3, retain = !!(flags & 1);\n      const tl = (b[0] << 8) | b[1];\n      const topic = td.decode(b.slice(2, 2 + tl));\n      let o = 2 + tl;\n      if (qos > 0) { const p1 = b[o], p2 = b[o + 1]; o += 2; this._send(packet(4, 0, [p1, p2])); }\n      const text = td.decode(b.slice(o));\n      this.o.onLog('in', topic + '  ' + text);\n      this.o.onMessage(topic, text, { retain, qos });\n    }\n    // PUBACK, SUBACK, PINGRESP: không cần xử lý thêm\n  }\n}\n\n// ===== bin_sim.js =====\n// =====================================================================\n// bin_sim.js - LOGIC MỘT THÙNG RÁC MÔ PHỎNG (không phụ thuộc đồ họa)\n// Cùng thuật toán, cùng tham số với firmware ESP32 (config.h + smartbin_logic.h)\n// để dữ liệu thùng 3D và thùng thật có ý nghĩa giống hệt nhau.\n// =====================================================================\nconst CFG = {\n  LID_HOLD_MS: 3000,        // hết người 3 s -> đóng nắp\n  REMOTE_OPEN_MS: 10000,    // lệnh open_lid giữ nắp mở 10 s\n  LEVEL_SETTLE_MS: 1000,    // nắp đóng yên 1 s mới đo mức rác (cảm biến gắn dưới nắp)\n  LEVEL_SENSE_MS: 1000,\n  LEVEL_EMPTY_CM: 40.0,\n  LEVEL_FULL_CM: 5.0,\n  WARN_ON_PERCENT: 90,\n  WARN_OFF_PERCENT: 80,\n  TELEMETRY_MS: 10000,      // heartbeat\n  MIN_PUBLISH_GAP_MS: 1000,\n  FILL_REPORT_STEP: 5,\n  FW: 'sim3d-1.0'\n};\n\nconst fillToDistance = f => Math.round((CFG.LEVEL_EMPTY_CM - f / 100 * (CFG.LEVEL_EMPTY_CM - CFG.LEVEL_FULL_CM)) * 10) / 10;\nfunction computeFillPercent(d) {\n  const pct = (CFG.LEVEL_EMPTY_CM - d) / (CFG.LEVEL_EMPTY_CM - CFG.LEVEL_FULL_CM) * 100;\n  return Math.round(Math.max(0, Math.min(100, pct)));\n}\n\n// Tách lệnh: \"ping\" hoặc {\"cmd\":\"open_lid\",\"req_id\":\"...\"} (giống sb::parseCommand)\nfunction parseCommand(text) {\n  const t = String(text || '').trim();\n  if (!t) return null;\n  if (t[0] === '{') {\n    try { const o = JSON.parse(t); return typeof o.cmd === 'string' && o.cmd ? { cmd: o.cmd, req_id: String(o.req_id || '') } : null; }\n    catch (e) { return null; }\n  }\n  return { cmd: t.split(/\\s+/)[0], req_id: '' };\n}\n\nclass BinSim {\n  constructor(id, now = Date.now()) {\n    this.id = id;\n    this.actualFill = 0;            // lượng rác THỰC trong thùng (0..100)\n    this.measuredFill = null;       // % do \"cảm biến\" đo được (null = chưa đo)\n    this.distanceCm = null;\n    this.lidOpen = false;\n    this.hand = false;\n    this.lastHandMs = 0;\n    this.lidChangedMs = now - 5000;\n    this.remoteHold = false; this.remoteUntil = 0;\n    this.warning = false;\n    this.sensorOk = true;\n    this.seq = 0;\n    this.startMs = now;\n    this.lastSense = 0; this.lastPublish = 0; this.lastTelemetry = now;\n    this.lastReportedFill = -100;\n    this.pending = true;            // gửi telemetry ngay khi kết nối\n    this.events = [];               // nhật ký sự kiện cho giao diện\n  }\n\n  _event(text) { this.events.push(text); if (this.events.length > 50) this.events.shift(); }\n\n  // ---- Đầu vào từ môi trường 3D ----\n  setHand(present, now = Date.now()) {\n    if (present === this.hand) return;\n    this.hand = present;\n    if (present) this.lastHandMs = now;\n    this._event(present ? 'Phát hiện người dùng trong vùng cảm biến' : 'Người dùng rời vùng cảm biến');\n    this.pending = true;\n  }\n  addTrash(pct) { this.actualFill = Math.max(0, Math.min(100, this.actualFill + pct)); }\n  setActualFill(pct) { this.actualFill = Math.max(0, Math.min(100, Math.round(pct))); }\n  collect() { this.actualFill = 0; this._event('Lao công đã thu gom (rác = 0%)'); }\n  setSensorFault(fault) {\n    this.sensorOk = !fault; this.pending = true;\n    this._event(fault ? 'Giả lập lỗi cảm biến mức rác' : 'Cảm biến mức rác hoạt động lại');\n  }\n\n  // Nút \"Open Lid\" / \"Close Lid\" trên giao diện mô phỏng (thao tác tại chỗ)\n  manualOpen(now = Date.now()) { this.remoteHold = true; this.remoteUntil = now + CFG.REMOTE_OPEN_MS; this._openLid(now, 'nút Open Lid, giữ 10 s'); }\n  manualClose(now = Date.now()) {\n    if (this.hand) { this._event('Không đóng: còn người trước cảm biến'); return false; }\n    this.remoteHold = false; this.lastHandMs = now - CFG.LID_HOLD_MS; this._closeLid(now, 'nút Close Lid'); return true;\n  }\n\n  _openLid(now, why) { if (!this.lidOpen) { this.lidOpen = true; this.lidChangedMs = now; this.pending = true; this._event('Mở nắp (' + why + ')'); } }\n  _closeLid(now, why) { if (this.lidOpen) { this.lidOpen = false; this.lidChangedMs = now; this.pending = true; this._event('Đóng nắp (' + why + ')'); } }\n\n  // ---- Vòng lặp: gọi liên tục (mỗi khung hình) ----\n  tick(now = Date.now()) {\n    // (1) Nắp - giống sb::LidController\n    if (this.remoteHold && now >= this.remoteUntil) { this.remoteHold = false; this.lastHandMs = Math.min(this.lastHandMs, now - CFG.LID_HOLD_MS); }\n    if (this.hand) { this.lastHandMs = now; this._openLid(now, 'có người'); }\n    else if (this.lidOpen && !this.remoteHold && now - this.lastHandMs >= CFG.LID_HOLD_MS) this._closeLid(now, 'hết người 3 s');\n\n    // (2) Mức rác: chỉ đo khi nắp đã đóng yên\n    if (now - this.lastSense >= CFG.LEVEL_SENSE_MS) {\n      this.lastSense = now;\n      if (!this.lidOpen && now - this.lidChangedMs >= CFG.LEVEL_SETTLE_MS && this.sensorOk) {\n        this.distanceCm = fillToDistance(this.actualFill);\n        this.measuredFill = computeFillPercent(this.distanceCm);\n        const prev = this.warning;\n        if (!this.warning && this.measuredFill >= CFG.WARN_ON_PERCENT) this.warning = true;\n        else if (this.warning && this.measuredFill < CFG.WARN_OFF_PERCENT) this.warning = false;\n        if (prev !== this.warning) { this.pending = true; this._event(this.warning ? 'CẢNH BÁO ĐẦY ≥ 90% (LED + buzzer)' : 'Hết cảnh báo (< 80%)'); }\n        if (Math.abs(this.measuredFill - this.lastReportedFill) >= CFG.FILL_REPORT_STEP) this.pending = true;\n      }\n    }\n  }\n\n  /** Trả về lý do cần gửi telemetry ('change' | 'periodic') hoặc null */\n  due(now = Date.now()) {\n    if (this.pending && now - this.lastPublish >= CFG.MIN_PUBLISH_GAP_MS) return 'change';\n    if (now - this.lastTelemetry >= CFG.TELEMETRY_MS) return 'periodic';\n    return null;\n  }\n\n  telemetry(now = Date.now()) {\n    this.seq++;\n    this.lastPublish = now; this.lastTelemetry = now; this.pending = false;\n    if (this.measuredFill !== null) this.lastReportedFill = this.measuredFill;\n    return {\n      bin_id: this.id,\n      fill_level: this.measuredFill,\n      distance_cm: this.distanceCm,\n      lid_status: this.lidOpen ? 'open' : 'closed',\n      hand_detected: this.hand,\n      warning: this.warning,\n      sensor_ok: this.sensorOk,\n      rssi: null,                       // thùng mô phỏng không có Wi-Fi thật\n      uptime_s: Math.floor((now - this.startMs) / 1000),\n      ts: Math.floor(now / 1000),\n      seq: this.seq,\n      fw: CFG.FW,\n      source: 'sim3d',\n      simulated: true\n    };\n  }\n\n  /** Xử lý lệnh từ Dashboard. Trả về {response, sendTelemetry} */\n  handleCommand(text, now = Date.now()) {\n    const c = parseCommand(text);\n    const resp = (cmd, req, ok, detail) => ({ bin_id: this.id, req_id: req, cmd, ok, detail });\n    if (!c) return { response: resp('?', '', false, 'payload khong hop le'), sendTelemetry: false };\n    this._event('Nhận lệnh từ Dashboard: ' + c.cmd);\n    switch (c.cmd) {\n      case 'ping': return { response: resp(c.cmd, c.req_id, true, 'pong'), sendTelemetry: true };\n      case 'open_lid':\n        this.remoteHold = true; this.remoteUntil = now + CFG.REMOTE_OPEN_MS;\n        this._openLid(now, 'lệnh từ Dashboard, giữ 10 s');\n        return { response: resp(c.cmd, c.req_id, true, 'nap mo 10 s'), sendTelemetry: false };\n      case 'close_lid':\n        if (this.hand) return { response: resp(c.cmd, c.req_id, false, 'co nguoi truoc cam bien - khong dong'), sendTelemetry: false };\n        this.remoteHold = false; this.lastHandMs = now - CFG.LID_HOLD_MS;\n        this._closeLid(now, 'lệnh từ Dashboard');\n        return { response: resp(c.cmd, c.req_id, true, 'nap da dong'), sendTelemetry: false };\n      default:\n        return { response: resp(c.cmd, c.req_id, false, 'lenh khong ho tro'), sendTelemetry: false };\n    }\n  }\n}\n\n// ===== network.js =====\n// =====================================================================\n// network.js - NỐI THÙNG MÔ PHỎNG VỚI MQTT BROKER\n// Mỗi thùng 3D là MỘT MQTT client riêng (giống mỗi thùng thật là một ESP32):\n//   - Last Will \"offline\" trên smartbin/<id>/availability (retained, QoS 1)\n//   - publish smartbin/<id>/telemetry (JSON, retained)\n//   - subscribe CHỈ smartbin/<id>/cmd của chính nó -> không thể tạo vòng lặp lệnh\n//   - publish smartbin/<id>/response khi xử lý lệnh\n// Observer: client chỉ-đọc, theo dõi thùng KHÁC (ESP32 thật / Wokwi) để hiển thị\n//           \"bản sao số\" (digital twin) trong cảnh 3D.\n// =====================================================================\n\nconst TOPIC_ROOT = 'smartbin';\nconst rnd = () => Math.random().toString(16).slice(2, 8);\n\nclass BinNode {\n  constructor(sim, conn, hooks = {}) {\n    this.sim = sim; this.conn = conn;\n    this.hooks = Object.assign({ onStatus() {}, onLog() {} }, hooks);\n    this.client = null; this.online = false; this.wantOnline = false;\n    this.t = suffix => `${TOPIC_ROOT}/${sim.id}/${suffix}`;\n  }\n\n  connect() {\n    this.wantOnline = true;\n    if (this.client) this.client.end(true);\n    const c = new MqttWsClient({\n      url: this.conn.url, username: this.conn.username, password: this.conn.password,\n      clientId: `sim3d-${this.sim.id}-${rnd()}`, keepalive: 15,\n      will: { topic: this.t('availability'), payload: 'offline', qos: 1, retain: true },\n      onConnect: () => {\n        this.online = true;\n        c.publish(this.t('availability'), 'online', { qos: 1, retain: true });\n        c.subscribe(this.t('cmd'), 1);\n        this.sim.pending = true;\n        this.hooks.onStatus(this, 'online', 'đã kết nối broker');\n      },\n      onMessage: (topic, text) => this._onCmd(text),\n      onClose: reason => {\n        const was = this.online; this.online = false;\n        this.hooks.onStatus(this, 'offline', reason);\n        // tự kết nối lại sau 5 s (giống ESP32), trừ khi người dùng bấm \"Mất kết nối\"\n        if (this.wantOnline && this.client === c) setTimeout(() => { if (this.wantOnline && this.client === c) this.connect(); }, was ? 2000 : 5000);\n      },\n      onLog: (dir, text) => this.hooks.onLog(this.sim.id, dir, text)\n    });\n    this.client = c;\n    c.connect();\n  }\n\n  /** Giả lập mất điện / mất mạng: ngắt đột ngột, KHÔNG gửi DISCONNECT -> broker phát Last Will */\n  dropConnection() {\n    this.wantOnline = false;\n    if (this.client) this.client.end(true);\n    this.online = false;\n    this.hooks.onStatus(this, 'offline', 'giả lập mất kết nối (broker sẽ phát Last Will \"offline\")');\n  }\n\n  step(now = Date.now()) {\n    this.sim.tick(now);\n    if (!this.online) return;\n    const why = this.sim.due(now);\n    if (why) this._publishTelemetry(why, now);\n  }\n\n  _publishTelemetry(why, now = Date.now()) {\n    const t = this.sim.telemetry(now);\n    this.client.publish(this.t('telemetry'), JSON.stringify(t), { qos: 0, retain: true });\n    this.hooks.onStatus(this, 'sent', why);\n    return t;\n  }\n\n  _onCmd(text) {\n    const r = this.sim.handleCommand(text);\n    if (r.sendTelemetry) this._publishTelemetry('ping');\n    this.client.publish(this.t('response'), JSON.stringify(r.response), { qos: 1, retain: false });\n  }\n}\n\n/** Client chỉ-đọc: nhận telemetry/availability của mọi thùng để vẽ digital twin */\nclass Observer {\n  constructor(conn, onData, onLog = () => {}) { this.conn = conn; this.onData = onData; this.onLog = onLog; this.client = null; }\n  connect() {\n    const c = new MqttWsClient({\n      url: this.conn.url, username: this.conn.username, password: this.conn.password,\n      clientId: `sim3d-observer-${rnd()}`, keepalive: 30,\n      onConnect: () => {\n        c.subscribe(`${TOPIC_ROOT}/+/telemetry`, 0);\n        c.subscribe(`${TOPIC_ROOT}/+/availability`, 1);\n      },\n      onMessage: (topic, text, meta) => {\n        const [, id, kind] = topic.split('/');\n        if (kind === 'telemetry') { try { this.onData(id, 'telemetry', JSON.parse(text), meta); } catch (e) { /* bỏ qua JSON lỗi */ } }\n        else if (kind === 'availability') this.onData(id, 'availability', text.trim(), meta);\n      },\n      onClose: () => { if (this.client === c) setTimeout(() => { if (this.client === c) this.connect(); }, 5000); }\n    });\n    this.client = c; c.connect();\n  }\n  stop() { const c = this.client; this.client = null; if (c) c.end(false); }\n}\n\n// ===== app.js =====\n// =====================================================================\n// app.js - GIAO DIỆN ĐIỀU KHIỂN MÔ PHỎNG 3D + KẾT NỐI MQTT\n// =====================================================================\n\n\nconst SIM_BINS = [\n  { id: 'BIN001', color: 0x16a34a, x: -3 },   // xanh lá\n  { id: 'BIN002', color: 0x2563eb, x: 0 },    // xanh dương\n  { id: 'BIN003', color: 0xea580c, x: 3 }     // cam\n];\nconst TWIN_COLOR = 0x7c3aed;                  // tím: bản sao ESP32 thật / Wokwi\nconst STALE_MS = 30000;\nconst PRESETS = {\n  hivemq: 'wss://YOUR-CLUSTER.s1.eu.hivemq.cloud:8884/mqtt',\n  local: 'ws://127.0.0.1:8083/mqtt'\n};\nconst $ = s => document.querySelector(s);\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\n\n// ---------------------------------------------------------------- lưu cấu hình (chỉ trên máy này)\nconst store = {\n  get() { try { return JSON.parse(localStorage.getItem('smartbin3d.conn') || 'null'); } catch (e) { return null; } },\n  set(v) { try { localStorage.setItem('smartbin3d.conn', JSON.stringify(v)); } catch (e) { /* bỏ qua */ } },\n  clear() { try { localStorage.removeItem('smartbin3d.conn'); } catch (e) { /* bỏ qua */ } }\n};\n\n// ---------------------------------------------------------------- cảnh thay thế khi không tải được Three.js\nclass NullScene {\n  constructor(container) {\n    this.v = new Map();\n    container.innerHTML = '<div class=\"no3d\">Không tải được thư viện Three.js (cần Internet tới cdn.jsdelivr.net).<br>' +\n      'Mô phỏng vẫn chạy đầy đủ logic và MQTT, chỉ không vẽ hình 3D.</div>';\n  }\n  addBin(id) { this.v.set(id, { inZone: false }); }\n  walk(id, toBin, cb) { setTimeout(() => { this.v.get(id).inZone = toBin; if (cb) cb(); }, 1400); }\n  isPersonInZone(id) { return !!(this.v.get(id) || {}).inZone; }\n  dropBag(id, cb) { setTimeout(cb, 700); }\n  select() {} apply() {} frame() {} resize() {}\n}\n\n// ---------------------------------------------------------------- trạng thái ứng dụng\nconst app = {\n  scene: null, conn: null, sims: new Map(), twins: new Map(), observer: null,\n  selected: 'BIN001', busy: new Set(), log: [], sound: false, audio: null\n};\nwindow.smartbin = app;                        // để kiểm thử tự động / gỡ lỗi trên Console\n\nfunction statusOf(b) {\n  if (!b.online) return ['offline', 'Mất kết nối'];\n  if (b.warning || (b.fill ?? -1) >= 90) return ['full', 'Đầy – cần thu gom'];\n  if (!b.sensorOk) return ['sensor', 'Lỗi cảm biến'];\n  return ['normal', 'Bình thường'];\n}\nfunction labelHtml(id, b, tag) {\n  const [cls, txt] = statusOf(b);\n  return `<b>${esc(id)}</b> <span class=\"tag\">${tag}</span><br>` +\n    `${b.fill === null || b.fill === undefined ? '—' : b.fill + '%'} · nắp ${b.lidOpen ? 'MỞ' : 'đóng'}<br><span class=\"st ${cls}\">${txt}</span>`;\n}\n\nfunction addLog(id, dir, text) {\n  const t = new Date().toLocaleTimeString('vi-VN', { hour12: false });\n  app.log.push({ t, id, dir, text: text.length > 220 ? text.slice(0, 220) + '…' : text });\n  if (app.log.length > 80) app.log.shift();\n  app.logDirty = true;\n}\n\n// ---------------------------------------------------------------- kết nối\nfunction readConnForm() {\n  return { url: $('#url').value.trim(), username: $('#user').value.trim(), password: $('#pass').value };\n}\nfunction connectAll() {\n  const conn = readConnForm();\n  if (!/^wss?:\\/\\//.test(conn.url)) { alert('URL phải bắt đầu bằng ws:// hoặc wss:// (HiveMQ Cloud: wss://...:8884/mqtt)'); return; }\n  if (/:8883(\\/|$)/.test(conn.url)) { alert('Cổng 8883 là MQTT TCP, trình duyệt không dùng được. HiveMQ Cloud WebSocket dùng cổng 8884, đường dẫn /mqtt.'); return; }\n  app.conn = conn;\n  if ($('#remember').checked) store.set({ url: conn.url, username: conn.username, password: conn.password });\n  else store.set({ url: conn.url, username: conn.username });       // không lưu mật khẩu nếu không chọn\n  for (const s of app.sims.values()) { s.node.conn = conn; s.node.connect(); }\n  if (app.observer) app.observer.stop();\n  app.observer = new Observer(conn, onObserved);\n  app.observer.connect();\n  addLog('*', 'sys', 'Kết nối tới ' + conn.url);\n}\nfunction disconnectAll() {\n  for (const s of app.sims.values()) { s.node.wantOnline = false; if (s.node.client) s.node.client.end(false); s.node.online = false; }\n  if (app.observer) { app.observer.stop(); app.observer = null; }\n  addLog('*', 'sys', 'Đã ngắt kết nối (DISCONNECT sạch, availability giữ \"online\" cuối cùng)');\n}\n\n// Dữ liệu thùng KHÁC (ESP32 thật / Wokwi) -> digital twin\nfunction onObserved(id, kind, data) {\n  if (app.sims.has(id)) return;                    // thùng 3D của chính trang này\n  let tw = app.twins.get(id);\n  if (!tw) {\n    if (app.twins.size >= 3) return;\n    const x = 6 + app.twins.size * 3;\n    app.scene.addBin(id, x, TWIN_COLOR, 'twin');\n    tw = { id, tele: null, avail: 'unknown', lastSeen: 0 };\n    app.twins.set(id, tw);\n    addLog(id, 'sys', 'Phát hiện thiết bị ngoài mô phỏng -> tạo bản sao số (digital twin)');\n    renderBinList();\n  }\n  if (kind === 'telemetry') { tw.tele = data; tw.lastSeen = Date.now(); }\n  else { tw.avail = data; if (data === 'online') tw.lastSeen = Date.now(); }\n}\n\n// ---------------------------------------------------------------- thao tác trên thùng 3D\nfunction sel() { return app.sims.get(app.selected); }\nfunction guard(fn) {\n  return () => {\n    const s = sel();\n    if (!s) { addLog('*', 'sys', 'Thùng đang chọn là bản sao thiết bị thật: chỉ xem, không điều khiển được từ mô phỏng'); return; }\n    fn(s);\n  };\n}\nconst actions = {\n  approach: guard(s => {\n    if (app.busy.has(s.id)) return;\n    app.busy.add(s.id);\n    app.scene.walk(s.id, true, () => setTimeout(() => app.scene.walk(s.id, false, () => app.busy.delete(s.id)), 2500));\n  }),\n  addTrash: guard(s => {\n    if (app.busy.has(s.id)) return;\n    app.busy.add(s.id);\n    app.scene.walk(s.id, true, () => setTimeout(() => app.scene.dropBag(s.id, () => {\n      s.sim.addTrash(10);\n      s.sim._event('Bỏ rác: +10% (rác thực ' + s.sim.actualFill + '%)');\n      setTimeout(() => app.scene.walk(s.id, false, () => app.busy.delete(s.id)), 500);\n    }), 600));\n  }),\n  openLid: guard(s => s.sim.manualOpen()),\n  closeLid: guard(s => s.sim.manualClose()),\n  reset: guard(s => { s.sim.collect(); }),\n  full: guard(s => { s.sim.setActualFill(95); s.sim._event('Giả lập đầy: rác thực 95%'); }),\n  offline: guard(s => {\n    if (s.node.wantOnline) s.node.dropConnection();\n    else if (app.conn) { s.node.conn = app.conn; s.node.connect(); }\n  }),\n  sensor: guard(s => s.sim.setSensorFault(s.sim.sensorOk))\n};\n\n// ---------------------------------------------------------------- giao diện\nfunction viewModel(id) {\n  const s = app.sims.get(id);\n  if (s) return {\n    kind: 'sim', fill: s.sim.measuredFill, actual: s.sim.actualFill, dist: s.sim.distanceCm, lidOpen: s.sim.lidOpen,\n    warning: s.sim.warning, online: s.node.online, sensorOk: s.sim.sensorOk, hand: s.sim.hand, seq: s.sim.seq,\n    lastPub: s.sim.lastPublish\n  };\n  const tw = app.twins.get(id); if (!tw) return null;\n  const t = tw.tele || {};\n  const stale = Date.now() - (tw.lastSeen || 0) > STALE_MS;\n  return {\n    kind: 'twin', fill: typeof t.fill_level === 'number' ? t.fill_level : null, actual: typeof t.fill_level === 'number' ? t.fill_level : 0,\n    dist: t.distance_cm, lidOpen: t.lid_status === 'open', warning: t.warning === true,\n    online: tw.avail !== 'offline' && !stale, sensorOk: t.sensor_ok !== false, hand: t.hand_detected === true,\n    seq: t.seq, lastPub: tw.lastSeen, source: t.source || '?'\n  };\n}\n\nfunction renderBinList() {\n  const ids = [...app.sims.keys(), ...app.twins.keys()];\n  $('#bins').innerHTML = ids.map(id => {\n    const b = viewModel(id); const [cls, txt] = statusOf(b);\n    const tag = b.kind === 'sim' ? '3D' : (b.source === 'wokwi' ? 'Wokwi' : 'ESP32');\n    return `<button class=\"bin ${id === app.selected ? 'on' : ''}\" data-id=\"${esc(id)}\"><b>${esc(id)}</b> <span class=\"tag\">${tag}</span>` +\n      `<span class=\"pct\">${b.fill === null ? '—' : b.fill + '%'}</span><span class=\"st ${cls}\">${txt}</span></button>`;\n  }).join('');\n  document.querySelectorAll('#bins .bin').forEach(el => el.onclick = () => choose(el.dataset.id));\n}\nfunction choose(id) { app.selected = id; app.scene.select(id); renderBinList(); renderInfo(); }\n\nfunction renderInfo() {\n  const b = viewModel(app.selected); if (!b) return;\n  const [cls, txt] = statusOf(b);\n  const t = b.lastPub ? new Date(b.lastPub).toLocaleTimeString('vi-VN', { hour12: false }) : '—';\n  $('#info').innerHTML = `\n    <tr><th>Mã thùng</th><td><b>${esc(app.selected)}</b> (${b.kind === 'sim' ? 'thùng mô phỏng 3D' : 'bản sao thiết bị thật – chỉ xem'})</td></tr>\n    <tr><th>Mức đầy đo được</th><td>${b.fill === null ? '— (chưa đo)' : b.fill + '%'}${b.kind === 'sim' ? ` <span class=\"muted\">· rác thực ${b.actual}%</span>` : ''}</td></tr>\n    <tr><th>Khoảng cách cảm biến</th><td>${b.dist === null || b.dist === undefined ? '—' : b.dist + ' cm'}</td></tr>\n    <tr><th>Nắp</th><td>${b.lidOpen ? 'MỞ' : 'Đóng'}</td></tr>\n    <tr><th>Phát hiện người</th><td>${b.hand ? 'Có' : 'Không'}</td></tr>\n    <tr><th>Cảnh báo (LED + buzzer)</th><td>${b.warning ? '<span class=\"st full\">BẬT</span>' : 'Tắt'}</td></tr>\n    <tr><th>Cảm biến mức rác</th><td>${b.sensorOk ? 'OK' : '<span class=\"st sensor\">LỖI</span>'}</td></tr>\n    <tr><th>Kết nối MQTT</th><td>${b.online ? '<span class=\"st normal\">online</span>' : '<span class=\"st offline\">offline</span>'}</td></tr>\n    <tr><th>Trạng thái</th><td><span class=\"st ${cls}\">${txt}</span></td></tr>\n    <tr><th>Gói gần nhất</th><td>seq ${b.seq ?? '—'} lúc ${t}</td></tr>`;\n  const isSim = b.kind === 'sim';\n  document.querySelectorAll('[data-act]').forEach(el => { el.disabled = !isSim; });\n  if (isSim) {\n    const s = sel();\n    $('#btn-offline').textContent = s.node.wantOnline ? 'Simulate Offline' : 'Reconnect';\n    $('#btn-sensor').textContent = s.sim.sensorOk ? 'Lỗi cảm biến' : 'Sửa cảm biến';\n    if (document.activeElement !== $('#fill')) { $('#fill').value = s.sim.actualFill; $('#fillv').textContent = s.sim.actualFill + '%'; }\n    $('#events').innerHTML = s.sim.events.slice(-8).reverse().map(e => `<li>${esc(e)}</li>`).join('');\n  } else $('#events').innerHTML = '<li>Bản sao số: hiển thị theo telemetry nhận từ broker.</li>';\n}\n\nfunction renderLog() {\n  if (!app.logDirty) return; app.logDirty = false;\n  $('#log').innerHTML = app.log.slice().reverse().map(l =>\n    `<div class=\"l ${l.dir}\"><span>${l.t}</span> <b>${l.dir === 'out' ? '▲ gửi' : l.dir === 'in' ? '▼ nhận' : '•'}</b> ${esc(l.text)}</div>`).join('');\n}\nfunction renderConn() {\n  const n = [...app.sims.values()].filter(s => s.node.online).length;\n  $('#connstate').innerHTML = n ? `<span class=\"st normal\">${n}/3 thùng đã kết nối</span>` : '<span class=\"st offline\">chưa kết nối</span>';\n}\n\nfunction beep() {\n  try {\n    app.audio = app.audio || new AudioContext();\n    const o = app.audio.createOscillator(), g = app.audio.createGain();\n    o.frequency.value = 2300; g.gain.value = 0.05; o.connect(g); g.connect(app.audio.destination);\n    o.start(); o.stop(app.audio.currentTime + 0.2);\n  } catch (e) { /* trình duyệt chặn âm thanh */ }\n}\n\n// ---------------------------------------------------------------- vòng lặp\n// Logic + MQTT chạy bằng setInterval (vẫn chạy khi tab bị che, ~1 lần/giây);\n// hình 3D vẽ bằng requestAnimationFrame (chỉ khi tab đang hiển thị).\nlet lastUi = 0, lastBeep = 0;\nfunction simStep() {\n  const now = Date.now();\n  for (const s of app.sims.values()) {\n    s.sim.setHand(app.scene.isPersonInZone(s.id), now);\n    s.node.step(now);\n    const b = viewModel(s.id);\n    app.scene.apply(s.id, { actualFill: s.sim.actualFill, lidOpen: b.lidOpen, warning: b.warning, online: b.online, hand: b.hand,\n      status: statusOf(b)[0], labelHtml: labelHtml(s.id, b, '3D') });\n  }\n  for (const id of app.twins.keys()) {\n    const b = viewModel(id);\n    app.scene.apply(id, { actualFill: b.actual, lidOpen: b.lidOpen, warning: b.warning, online: b.online, hand: b.hand,\n      status: statusOf(b)[0], labelHtml: labelHtml(id, b, b.source === 'wokwi' ? 'Wokwi' : 'ESP32') });\n  }\n  if (now - lastUi > 300) { lastUi = now; renderBinList(); renderInfo(); renderLog(); renderConn(); }\n  if (app.sound && now - lastBeep > 2000 && [...app.sims.values()].some(s => s.sim.warning)) { lastBeep = now; beep(); }\n}\nfunction renderLoop() { app.scene.frame(); requestAnimationFrame(renderLoop); }\n\n// ---------------------------------------------------------------- khởi động\nasync function start() {\n  const saved = store.get();\n  const servedByNodeRed = location.protocol.startsWith('http') && /^(127\\.0\\.0\\.1|localhost)$/.test(location.hostname);\n  $('#url').value = (saved && saved.url) || (servedByNodeRed ? PRESETS.local : PRESETS.hivemq);\n  $('#user').value = (saved && saved.username) || '';\n  $('#pass').value = (saved && saved.password) || '';\n  $('#remember').checked = !!(saved && saved.password);\n  $('#preset').onchange = e => { if (PRESETS[e.target.value]) $('#url').value = PRESETS[e.target.value]; };\n  $('#btn-connect').onclick = connectAll;\n  $('#btn-disconnect').onclick = disconnectAll;\n  $('#btn-forget').onclick = () => { store.clear(); $('#pass').value = ''; $('#remember').checked = false; addLog('*', 'sys', 'Đã xóa thông tin đăng nhập đã lưu'); };\n  $('#sound').onchange = e => { app.sound = e.target.checked; };\n  document.querySelectorAll('[data-act]').forEach(el => { if (actions[el.dataset.act]) el.onclick = actions[el.dataset.act]; });\n  $('#fill').oninput = e => { $('#fillv').textContent = e.target.value + '%'; };\n  $('#fill').onchange = e => { const s = sel(); if (s) { s.sim.setActualFill(+e.target.value); s.sim._event('Đặt mức rác thực = ' + e.target.value + '%'); } };\n\n  // Chờ module Three.js (nạp từ CDN) tối đa 8 s\n  const SceneClass = await new Promise(res => {\n    if (window.SmartBinScene) return res(window.SmartBinScene);\n    const t0 = Date.now();\n    const iv = setInterval(() => {\n      if (window.SmartBinScene) { clearInterval(iv); res(window.SmartBinScene); }\n      else if (Date.now() - t0 > 8000) { clearInterval(iv); res(null); }\n    }, 100);\n  });\n  const container = $('#view');\n  app.scene = SceneClass ? new SceneClass(container, choose) : new NullScene(container);\n  app.has3d = !!SceneClass;\n\n  for (const b of SIM_BINS) {\n    const sim = new BinSim(b.id);\n    sim.setActualFill({ BIN001: 20, BIN002: 45, BIN003: 70 }[b.id]);    // mức rác ban đầu khác nhau\n    const node = new BinNode(sim, null, {\n      onStatus: (n, st, why) => { if (st !== 'sent') addLog(n.sim.id, 'sys', `${n.sim.id}: ${st} – ${why}`); },\n      onLog: (id, dir, text) => addLog(id, dir, text)\n    });\n    app.sims.set(b.id, { id: b.id, sim, node });\n    app.scene.addBin(b.id, b.x, b.color, 'sim');\n  }\n  choose('BIN001');\n  addLog('*', 'sys', `Sẵn sàng. Ngưỡng đầy ${CFG.WARN_ON_PERCENT}% (tắt < ${CFG.WARN_OFF_PERCENT}%), đóng nắp sau ${CFG.LID_HOLD_MS / 1000} s không có người.`);\n  if (new URLSearchParams(location.search).has('autoconnect') || (saved && saved.password && saved.url)) connectAll();\n  setInterval(simStep, 100);\n  requestAnimationFrame(renderLoop);\n}\nstart();\n\n</script>\n</body>\n</html>\n",
+    "output": "str",
+    "x": 350,
+    "y": 700,
+    "wires": [
+      [
+        "sb_http_sim_res"
+      ]
+    ]
+  },
+  {
+    "id": "sb_http_sim_res",
+    "type": "http response",
+    "z": "sb_tab_dash",
+    "name": "",
+    "statusCode": "200",
+    "headers": {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store"
+    },
+    "x": 550,
+    "y": 700,
+    "wires": []
+  },
+  {
+    "id": "sb_broker",
+    "type": "mqtt-broker",
+    "name": "Broker cục bộ (npm run local)",
+    "broker": "127.0.0.1",
+    "port": "1883",
+    "tls": "",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "30",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthRetain": "false",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closeRetain": "false",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willRetain": "false",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "sb_ui_tab",
+    "type": "ui_tab",
+    "name": "Smart Trash Bin",
+    "icon": "dashboard",
+    "order": 1,
+    "disabled": false,
+    "hidden": false
+  },
+  {
+    "id": "sb_ui_grp",
+    "type": "ui_group",
+    "name": "Giám sát",
+    "tab": "sb_ui_tab",
+    "order": 1,
+    "disp": false,
+    "width": "20",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "sb_ui_grp_ctl",
+    "type": "ui_group",
+    "name": "Điều khiển",
+    "tab": "sb_ui_tab",
+    "order": 3,
+    "disp": true,
+    "width": "20",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "sb_http_cmd",
+    "type": "http request",
+    "z": "sb_tab_dash",
+    "name": "POST /api/commands (Server IoT)",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 760,
+    "y": 520,
+    "wires": [
+      [
+        "sb_f_cmdres"
+      ]
+    ]
+  },
+  {
+    "id": "sb_f_cmdres",
+    "type": "function",
+    "z": "sb_tab_dash",
+    "name": "Kết quả gửi lệnh",
+    "func": "// [Function] v5 - Kết quả gọi API /api/commands của Server IoT\n//   202 {\"req_id\"} -> lệnh đã publish; ghi pendingCmds[req_id] để node \"Lưu phản hồi lệnh\" tính thời gian phản hồi\n//   409 -> thiết bị offline / chưa xác thực; 401 -> sai DASHBOARD_PASSWORD; lỗi mạng -> server chưa chạy\nconst now = Date.now();\nconst code = msg.statusCode;\nlet body = msg.payload;\nif (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = null; } }\nif (code === 202 && body && typeof body.req_id === 'string') {\n    const pending = flow.get('pendingCmds') || {};\n    // Đo độ trễ từ lúc bấm nút (sent_at), không phải lúc server trả lời HTTP.\n    pending[body.req_id] = { bin_id: msg.bin_id, cmd: msg.cmd, at: (typeof msg.sent_at === 'number') ? msg.sent_at : now };\n    Object.keys(pending).forEach(function (k) { if (now - pending[k].at > 60000) delete pending[k]; });\n    flow.set('pendingCmds', pending);\n    node.status({ fill: 'green', shape: 'dot', text: msg.cmd + ' -> ' + msg.bin_id + ' đã gửi' });\n    return { payload: '📨 Đã gửi ' + msg.cmd + ' tới ' + msg.bin_id + ', chờ thiết bị phản hồi...', topic: 'Lệnh' };\n}\nlet reason;\nif (code === 401) reason = 'sai DASHBOARD_PASSWORD (Node-RED đọc từ 13_Server_IoT/.env)';\nelse if (code === 409) reason = 'thiết bị đang offline hoặc chưa xác thực với server';\nelse if (!code) reason = 'không gọi được Server IoT - đã chạy \"npm start\" (hoặc \"npm run local\") chưa?';\nelse reason = 'HTTP ' + code + ((body && body.error) ? ' - ' + body.error : '');\nnode.status({ fill: 'red', shape: 'ring', text: msg.cmd + ' -> ' + msg.bin_id + ' lỗi' });\nreturn { payload: '❌ ' + msg.bin_id + ' ' + msg.cmd + ': ' + reason, topic: 'Lệnh' };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 990,
+    "y": 520,
+    "wires": [
+      [
+        "sb_ui_toast"
+      ]
+    ]
+  },
+  {
+    "id": "sb_ui_grp_chart",
+    "type": "ui_group",
+    "name": "Mức đầy theo thời gian",
+    "tab": "sb_ui_tab",
+    "order": 2,
+    "disp": true,
+    "width": "20",
+    "collapse": false,
+    "className": ""
+  },
+  {
+    "id": "sb_f_chart",
+    "type": "function",
+    "z": "sb_tab_dash",
+    "name": "Điểm biểu đồ mức đầy",
+    "func": "// [Function] v5 - Biểu đồ mức đầy theo thời gian (node ui_chart, mỗi thùng một đường)\n// Vào: telemetry smartbin/<bin_id>/telemetry (JSON). Ra: { topic: <bin_id>, payload: <% đầy> }\n// kèm đường ngưỡng cảnh báo 90% để thấy lúc nào thùng cần thu gom.\n// Bỏ qua tin retained (dữ liệu cũ) và mức đầy chưa đo được (null).\nif (msg.retain) return null;\nconst id = String(msg.topic || '').split('/')[1];\nconst p = msg.payload;\nif (!id || !p || typeof p !== 'object' || typeof p.fill_level !== 'number') return null;\nconst fill = Math.max(0, Math.min(100, p.fill_level));\nreturn [[{ topic: id, payload: fill }, { topic: 'Ngưỡng cảnh báo 90%', payload: 90 }]];\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 420,
+    "y": 60,
+    "wires": [
+      [
+        "sb_ui_chart"
+      ]
+    ]
+  },
+  {
+    "id": "sb_ui_chart",
+    "type": "ui_chart",
+    "z": "sb_tab_dash",
+    "name": "Biểu đồ mức đầy",
+    "group": "sb_ui_grp_chart",
+    "order": 1,
+    "width": "0",
+    "height": "6",
+    "label": "Mức đầy (%) - 1 giờ gần nhất",
+    "chartType": "line",
+    "legend": "true",
+    "xformat": "HH:mm:ss",
+    "interpolate": "step",
+    "nodata": "Chưa có dữ liệu - chờ thiết bị gửi telemetry",
+    "dot": true,
+    "ymin": "0",
+    "ymax": "100",
+    "removeOlder": "1",
+    "removeOlderPoints": "500",
+    "removeOlderUnit": "3600",
+    "cutout": 0,
+    "useOneColor": false,
+    "useUTC": false,
+    "colors": [
+      "#1f77b4",
+      "#2ca02c",
+      "#ff7f0e",
+      "#9467bd",
+      "#8c564b",
+      "#e377c2",
+      "#7f7f7f",
+      "#bcbd22",
+      "#d62728"
+    ],
+    "outputs": 1,
+    "useDifferentColor": false,
+    "className": "",
+    "x": 680,
+    "y": 60,
+    "wires": [
+      []
+    ]
+  }
+]

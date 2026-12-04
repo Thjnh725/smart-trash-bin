@@ -153,5 +153,70 @@ check('v2: response JSON sai bi bo qua', response(e5, { topic: 'smartbin/BIN001/
 const pa = pingAll(e5, {})[0];
 check('v2: ping tat ca gom ca thung 3D (JSON co req_id)', pa.length === 2 && pa.every(m => JSON.parse(m.payload).cmd === 'ping'));
 
+// ===== v5: Node-RED gui lenh qua API Server IoT (server them ma phien) =====
+function loadV5(file) {
+    const code = fs.readFileSync(path.join(__dirname, '..', 'functions', file), 'utf8');
+    const fn = new Function('msg', 'flow', 'node', 'env', code);
+    return (e, msg, vars) => fn(msg, e.flow, e.node, { get: k => (vars || {})[k] });
+}
+const commandV5 = loadV5('f_command_v5.js');
+const resultV5 = loadV5('f_command_result_v5.js');
+const pingAllV5 = loadV5('f_ping_all_v5.js');
+const VARS = { SMARTBIN_API_URL: 'http://127.0.0.1:3080/', DASHBOARD_PASSWORD: 'mat-khau-dashboard' };
+const e6 = makeEnv();
+const noSel = commandV5(e6, { topic: 'cmd', payload: 'open_lid' }, VARS);
+check('v5: chua chon thung -> nhac chon thung, khong goi API', noSel[0] === null && /chọn thùng/.test(noSel[1].payload));
+commandV5(e6, { topic: 'select', payload: 'BIN_WOKWI_001' }, VARS);
+const req5 = commandV5(e6, { topic: 'cmd', payload: 'open_lid' }, VARS)[0];
+check('v5: goi POST /api/commands cua server (khong publish thang len cmd)',
+    req5.method === 'POST' && req5.url === 'http://127.0.0.1:3080/api/commands' && !req5.topic);
+check('v5: body chi co bin_id + cmd (ma phien do server them)', req5.payload === JSON.stringify({ bin_id: 'BIN_WOKWI_001', cmd: 'open_lid' }));
+check('v5: gui HTTP Basic tu DASHBOARD_PASSWORD',
+    req5.headers.Authorization === 'Basic ' + Buffer.from('nodered:mat-khau-dashboard').toString('base64'));
+check('v5: lenh la bi tu choi', commandV5(e6, { topic: 'cmd', payload: 'reboot' }, VARS) === null);
+const noPass = commandV5(e6, { topic: 'cmd', payload: 'ping' }, { })[0];
+check('v5: mac dinh API 127.0.0.1:3080, khong co mat khau thi khong gui Authorization',
+    noPass.url === 'http://127.0.0.1:3080/api/commands' && !noPass.headers.Authorization);
+
+fakeNow = 5_000_000;
+check('v5: lenh ghi thoi diem bam nut (sent_at)', typeof req5.sent_at === 'number');
+const ok202 = resultV5(e6, { statusCode: 202, payload: '{"req_id":"r-123"}', bin_id: 'BIN_WOKWI_001', cmd: 'open_lid', sent_at: fakeNow - 20 });
+check('v5: 202 -> ghi pendingCmds theo req_id cua server', e6.store.pendingCmds['r-123'].cmd === 'open_lid' && /Đã gửi/.test(ok202.payload));
+fakeNow += 480;
+const rr5 = response(e6, { topic: 'smartbin/BIN_WOKWI_001/response', payload: { req_id: 'r-123', cmd: 'open_lid', ok: true, detail: 'nap mo 10 s', key: 'x'.repeat(48) } })[1];
+check('v5: phan hoi thiet bi ghep dung req_id, do tre tinh tu luc bam nut', rr5.payload.includes('500 ms') && e6.store.responses[0].ok === true);
+check('v5: khong luu ma phien (key) vao Dashboard', JSON.stringify(e6.store).indexOf('xxxxxxxx') < 0);
+check('v5: 409 -> bao thiet bi offline',
+    /offline/.test(resultV5(e6, { statusCode: 409, payload: '{"error":"x"}', bin_id: 'B', cmd: 'ping' }).payload));
+check('v5: 401 -> bao sai DASHBOARD_PASSWORD',
+    /DASHBOARD_PASSWORD/.test(resultV5(e6, { statusCode: 401, payload: '', bin_id: 'B', cmd: 'ping' }).payload));
+check('v5: khong goi duoc server -> nhac chay server',
+    /npm start/.test(resultV5(e6, { payload: 'ECONNREFUSED', bin_id: 'B', cmd: 'ping' }).payload));
+T('BIN_WOKWI_001', { fill_level: 10, lid_status: 'closed', source: 'wokwi', key: 'k'.repeat(48) });
+e6.store.bins = { BIN_FLOW_01: { bin_id: 'BIN_FLOW_01', source: 'sim' }, BIN_WOKWI_001: env.store.bins.BIN_WOKWI_001 };
+const pv5 = pingAllV5(e6, {}, VARS)[0];
+check('v5: ping tat ca goi API cho moi thung that, bo thung ao kieu cu',
+    pv5.length === 1 && JSON.parse(pv5[0].payload).bin_id === 'BIN_WOKWI_001' && pv5[0].url.endsWith('/api/commands'));
+check('v5: telemetry co key -> khong luu key', JSON.stringify(env.store.bins.BIN_WOKWI_001).indexOf('kkkk') < 0);
+
+// Bieu do muc day v5
+const chartV5 = loadV5('f_chart_v5.js');
+const pts = chartV5(e6, { topic: 'smartbin/BIN_WOKWI_001/telemetry', payload: { fill_level: 95, key: 'k' } })[0];
+check('v5 chart: diem theo ma thung + duong nguong 90%', pts[0].topic === 'BIN_WOKWI_001' && pts[0].payload === 95 && pts[1].payload === 90);
+check('v5 chart: bo qua retained va muc day null',
+    chartV5(e6, { topic: 'smartbin/B/telemetry', payload: { fill_level: 50 }, retain: true }) === null &&
+    chartV5(e6, { topic: 'smartbin/B/telemetry', payload: { fill_level: null } }) === null);
+
+// Flow v5 da build: khong publish truc tiep, khong chua mat khau
+const v5flows = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'flows_smartbin_v5.json'), 'utf8'));
+const v5local = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'flows_smartbin_v5_local.json'), 'utf8'));
+check('v5 flow: khong co node mqtt out (Node-RED chi subscribe)', !v5flows.concat(v5local).some(n => n.type === 'mqtt out'));
+check('v5 flow: co node http request goi API server', v5flows.some(n => n.type === 'http request' && n.method === 'use'));
+check('v5 flow: khong chua thong tin dang nhap', !v5flows.concat(v5local).some(n => n.credentials) &&
+    !/password"\s*:\s*"[^"$]/.test(JSON.stringify(v5flows)));
+const brk = v5flows.find(n => n.type === 'mqtt-broker'), tls = v5flows.find(n => n.type === 'tls-config');
+check('v5 flow cloud: TLS bat, kiem tra chung chi, SNI theo host', brk.usetls === true && tls.verifyservercert === true && tls.servername === '${MQTT_HOST}');
+check('v5 flow local: 127.0.0.1:1883 khong TLS', (() => { const b = v5local.find(n => n.type === 'mqtt-broker'); return b.broker === '127.0.0.1' && b.port === '1883' && !b.usetls; })());
+
 console.log(`\nTONG KET: ${pass} PASS, ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

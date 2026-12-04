@@ -1,0 +1,14 @@
+{
+  "name": "smartbin-nodered",
+  "private": true,
+  "description": "Node-RED Dashboard cho Smart Trash Bin (v5: nhận dữ liệu từ broker, gửi lệnh qua Server IoT)",
+  "scripts": {
+    "build": "node build/build_flows.js && node build/build_flows_v5.js",
+    "test": "node test/test_functions.js",
+    "start:v5": "node chay_node_red_v5.mjs"
+  },
+  "dependencies": {
+    "node-red": "^5.0.10",
+    "node-red-dashboard": "^3.6.6"
+  }
+}

@@ -295,12 +295,12 @@ export class DashboardUI {
                   <h3 class="section-title">Cấu hình WebSocket Broker (ws:// / wss://)</h3>
                   <div class="btn-grid" style="margin-bottom:8px;">
                     <button type="button" class="btn btn--sm" id="btn-preset-local">Mẫu Broker cục bộ (:8083)</button>
-                    <button type="button" class="btn btn--sm" id="btn-preset-hivemq">Mẫu HiveMQ Cloud (:8884)</button>
+                    <button type="button" class="btn btn--sm" id="btn-preset-cloud">Mẫu MQTT Cloud - EMQX (:8084)</button>
                   </div>
                   <div class="form-grid">
                     <div class="field field--full">
                       <label for="mqtt-url">URL WebSocket Broker</label>
-                      <input id="mqtt-url" type="text" placeholder="ws://127.0.0.1:8083/mqtt hoặc wss://<cluster>:8884/mqtt" />
+                      <input id="mqtt-url" type="text" placeholder="ws://127.0.0.1:8083/mqtt hoặc wss://<deployment>.emqxsl.com:8084/mqtt" />
                     </div>
                     <div class="field">
                       <label for="mqtt-bin-id">bin_id (Không trùng ID thật khi mô phỏng)</label>
@@ -487,8 +487,8 @@ export class DashboardUI {
     this.rootEl.querySelector('#btn-preset-local').addEventListener('click', () => {
       this.els.mqttUrl.value = 'ws://127.0.0.1:8083/mqtt';
     });
-    this.rootEl.querySelector('#btn-preset-hivemq').addEventListener('click', () => {
-      this.els.mqttUrl.value = 'wss://<cluster-id>.s1.eu.hivemq.cloud:8884/mqtt';
+    this.rootEl.querySelector('#btn-preset-cloud').addEventListener('click', () => {
+      this.els.mqttUrl.value = 'wss://<deployment>.ala.<vung>.emqxsl.com:8084/mqtt'; // EMQX Serverless: WSS 8084, đường dẫn /mqtt
     });
 
     this.els.dataModeSelect.addEventListener('change', () => {

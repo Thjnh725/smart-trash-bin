@@ -12,7 +12,7 @@
 //   7. Hiển thị mức rác trên thanh 8 LED qua 74HC595
 //
 // Thư viện: ESP32Servo, PubSubClient (Arduino IDE: Library Manager; Wokwi: libraries.txt)
-// Cấu hình: config.h (chân, ngưỡng), secrets.h (Wi-Fi, HiveMQ) - cùng thư mục sketch
+// Cấu hình: config.h (chân, ngưỡng), secrets.h (Wi-Fi, broker MQTT Cloud) - cùng thư mục sketch
 //
 // ---------------------------- HỢP ĐỒNG MQTT ----------------------------
 // smartbin/<BIN_ID>/telemetry     ESP32 -> broker, JSON, không retained, QoS 0
@@ -72,6 +72,8 @@ unsigned long lastHandSense = 0, lastLevelSense = 0;
 unsigned long lastTelemetry = 0, lastPublish = 0;
 unsigned long lastMqttTry = 0, lastWifiTry = 0;
 bool wifiWasUp = false;
+bool mqttWasUp = false;             // chỉ để ghi log lý do mất kết nối MQTT
+unsigned long mqttUpSince = 0;
 
 char tTelemetry[64], tAvail[64], tCmd[64], tResp[64];
 char tAuthRequest[64], tAuthResult[64], tHeartbeat[64];
@@ -221,18 +223,32 @@ const char* mqttStateText(int s) {
   switch (s) {
     case -4: return "TIMEOUT";
     case -3: return "CONNECTION_LOST";
-    case -2: return "CONNECT_FAILED (sai host/port, loi TLS hoac mang chan cong 8883)";
+    case -2: return "CONNECT_FAILED (sai host/port, loi TLS/Root CA hoac mang chan cong 8883)";
     case -1: return "DISCONNECTED";
     case  1: return "BAD_PROTOCOL";
     case  2: return "BAD_CLIENT_ID";
     case  3: return "UNAVAILABLE";
-    case  4: return "BAD_CREDENTIALS (sai username/password)";
-    case  5: return "UNAUTHORIZED (tai khoan khong du quyen)";
+    case  4: return "BAD_CREDENTIALS (sai username/password hoac thieu SNI)";
+    case  5: return "UNAUTHORIZED (sai tai khoan, thieu SNI hoac bi chan quyen topic)";
     default: return "?";
   }
 }
 
+// In lý do khi kết nối MQTT đang có bị rơi (chẩn đoán; không đổi logic kết nối lại).
+void logMqttLost() {
+  if (!mqttWasUp || mqtt.connected()) return;
+  mqttWasUp = false;
+  int s = mqtt.state();
+  Serial.printf("[MQTT] lost after %lu s, state=%d %s, WiFi=%s\n", (millis() - mqttUpSince) / 1000, s, mqttStateText(s),
+                WiFi.status() == WL_CONNECTED ? "up" : "down");
+#if !LOCAL_DEMO && !USE_INSECURE_TLS
+  char err[100];
+  if (netClient.lastError(err, sizeof(err)) != 0) Serial.printf("[TLS] %s\n", err);
+#endif
+}
+
 void mqttEnsureConnected() {
+  logMqttLost();
   if (mqtt.connected() || WiFi.status() != WL_CONNECTED) return;
   if (lastMqttTry != 0 && millis() - lastMqttTry < MQTT_RETRY_MS) return;
   lastMqttTry = millis();
@@ -240,18 +256,21 @@ void mqttEnsureConnected() {
   Serial.printf("[MQTT] connecting %s:%d as %s ...\n", MQTT_BROKER, MQTT_PORT, clientId);
   // Lưu ý: connect() chặn vài giây khi bắt tay TLS (giới hạn của PubSubClient).
   // Last Will: availability = "offline", QoS 1, retained.
+  unsigned long started = millis();
   if (mqtt.connect(clientId, MQTT_USERNAME, MQTT_PASSWORD, tAvail, 1, true, "offline")) {
+    mqttWasUp = true;
+    mqttUpSince = millis();
     mqtt.publish(tAvail, "online", true);
     sessionKey[0] = '\0';
     lastCommandId[0] = '\0';
     snprintf(authReq, sizeof(authReq), "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
     mqtt.subscribe(tAuthResult, 1);
     mqtt.subscribe(tCmd, 1);
-    Serial.println("[MQTT] connected");
+    Serial.printf("[MQTT] connected (%lu ms)\n", millis() - started);
     publishAuth();
   } else {
     int s = mqtt.state();
-    Serial.printf("[MQTT] failed, state=%d %s\n", s, mqttStateText(s));
+    Serial.printf("[MQTT] failed after %lu ms, state=%d %s\n", millis() - started, s, mqttStateText(s));
 #if !LOCAL_DEMO && !USE_INSECURE_TLS
     char err[100];
     if (netClient.lastError(err, sizeof(err)) != 0) Serial.printf("[TLS] %s\n", err);

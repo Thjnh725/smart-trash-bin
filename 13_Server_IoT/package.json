@@ -7,7 +7,10 @@
     "start": "node --env-file-if-exists=.env server.mjs",
     "local": "node --env-file-if-exists=.env local.mjs",
     "demo": "node --env-file-if-exists=.env simulate.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "check:mqtt-cloud": "node --env-file-if-exists=.env mqtt_cloud_check.mjs",
+    "check:hivemq": "node --env-file-if-exists=.env mqtt_cloud_check.mjs",
+    "check:telegram": "node --env-file-if-exists=.env telegram_check.mjs"
   },
   "dependencies": { "mqtt": "^5.16.1", "mysql2": "^3.14.0" }
 }

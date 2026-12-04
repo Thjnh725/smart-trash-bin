@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import mqtt from 'mqtt';
+import { request as httpRequest } from 'node:http';
 import { startServer } from './server.mjs';
 import { PARK_STATIONS } from './park.mjs';
 
@@ -33,7 +34,9 @@ test('MQTT, xác thực, cảnh báo thu gom độc lập cho ba vị trí, lị
   const config = { mqttUrl, port: 0, passwords: Object.fromEntries(ids.map((bin) => [bin, 'test-password'])),
     stations: Object.fromEntries(Object.values(PARK_STATIONS).map((station, i) => [ids[i], station])),
     sqlitePath: join(directory, 'test.sqlite'),
-    mysqlUrl: process.env.SMARTBIN_TEST_MYSQL, staleMs: 1400, commandTimeoutMs: 450 };
+    mysqlUrl: process.env.SMARTBIN_TEST_MYSQL, staleMs: 1400, commandTimeoutMs: 450,
+    notify: (event) => { notified.push(event); } };
+  const notified = [];
   let server;
   let device;
   try {
@@ -106,6 +109,17 @@ test('MQTT, xác thực, cảnh báo thu gom độc lập cho ba vị trí, lị
     await publish('telemetry', { ...sample, seq: 4, key: key2, fill_level: 0, warning: false }, ids[1]);
     await waitFor(async () => (await live()).collection.map((bin) => bin.bin_id).join() === id);
     await waitFor(async () => (await request('/api/status')).data.bins.some((bin) => bin.bin_id === id && !bin.online));
+    // Thông báo ngoài (Telegram) nhận đúng các sự kiện đổi trạng thái, kèm vị trí và mức đầy.
+    await waitFor(() => notified.some((e) => e.binId === id && e.kind === 'offline'));
+    const fullEvent = notified.find((e) => e.binId === id && e.kind === 'full');
+    assert.equal(fullEvent.fill_level, 94);
+    assert.equal(fullEvent.station.code, 'CV-01');
+    assert.ok(notified.some((e) => e.binId === ids[1] && e.kind === 'cleared' && e.fill_level === 0));
+    assert.equal(notified.some((e) => e.kind === 'auth_pass'), true); // server chuyển mọi sự kiện, notifier tự lọc
+    // Mất kết nối broker: server phải tự nối lại VÀ đăng ký lại topic (trước đây kẹt mqtt=false).
+    for (const session of broker.clients.values()) session.end('test network loss', false);
+    await waitFor(async () => !(await live()).mqtt);
+    await waitFor(async () => (await live()).mqtt);
     await server.close();
     server = await startServer(config);
     assert.equal((await history()).telemetry.length, 1);
@@ -117,6 +131,35 @@ test('MQTT, xác thực, cảnh báo thu gom độc lập cho ba vị trí, lị
     await device?.endAsync(true);
     await server?.close();
     await Promise.all([broker.tcp, broker.web].map((s) => new Promise((resolve) => s.close(resolve))));
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('Mật khẩu Dashboard khi chia sẻ qua đường hầm HTTPS', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'smartbin-'));
+  // Broker không tồn tại: chỉ kiểm tra lớp HTTP, client MQTT tự thử kết nối lại ở nền.
+  const base = { mqttUrl: 'mqtt://127.0.0.1:9', port: 0, sqlitePath: join(directory, 'auth.sqlite') };
+  await assert.rejects(startServer({ ...base, dashboardPassword: 'ngan' }), /DASHBOARD_PASSWORD/);
+  const server = await startServer({ ...base, dashboardPassword: 'mat-khau-giang-vien' });
+  try {
+    const url = `http://127.0.0.1:${server.port}`;
+    const basic = (password) => ({ Authorization: `Basic ${Buffer.from(`gv:${password}`).toString('base64')}` });
+    assert.equal((await fetch(`${url}/api/status`)).status, 401);
+    assert.equal((await fetch(`${url}/`)).headers.get('www-authenticate')?.startsWith('Basic'), true);
+    assert.equal((await fetch(`${url}/api/status`, { headers: basic('sai-mat-khau') })).status, 401);
+    assert.equal((await fetch(`${url}/api/status`, { headers: basic('mat-khau-giang-vien') })).status, 200);
+    // fetch không cho đổi Host -> dùng node:http để giả lập yêu cầu đi qua đường hầm (Host công khai).
+    const post = (origin) => new Promise((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port: server.port, path: '/api/commands', method: 'POST',
+        headers: { ...basic('mat-khau-giang-vien'), 'Content-Type': 'application/json', Origin: origin, Host: 'demo.example.test' } },
+      (res) => { res.resume(); resolve(res.statusCode); });
+      req.on('error', reject);
+      req.end(JSON.stringify({ bin_id: 'BIN_WOKWI_001', cmd: 'ping' }));
+    });
+    assert.equal(await post('https://evil.example'), 403);
+    assert.equal(await post('https://demo.example.test'), 409); // qua được kiểm tra Origin, thiết bị offline
+  } finally {
+    await server.close();
     await rm(directory, { recursive: true, force: true });
   }
 });

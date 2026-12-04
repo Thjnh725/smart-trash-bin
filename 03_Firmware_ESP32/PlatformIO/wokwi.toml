@@ -1,5 +1,12 @@
 # Ctrl+Shift+B → F1 → Wokwi: Start Simulator
+# Mặc định: bản local dự phòng (bin_wokwi_001 → broker trên máy, host.wokwi.internal:1883).
 [wokwi]
 version = 1
 firmware = '.pio/build/bin_wokwi_001/firmware.bin'
 elf = '.pio/build/bin_wokwi_001/firmware.elf'
+
+# Phương án B - thử bản MQTT Cloud (EMQX Serverless) trong VS Code trước khi đưa lên wokwi.com:
+#   1. Điền include/secrets.h (tài khoản thiết bị Wokwi), build: pio run -e bin_wokwi_cloud
+#   2. Thay hai dòng firmware/elf ở trên bằng:
+# firmware = '.pio/build/bin_wokwi_cloud/firmware.bin'
+# elf = '.pio/build/bin_wokwi_cloud/firmware.elf'

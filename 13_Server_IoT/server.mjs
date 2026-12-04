@@ -5,6 +5,8 @@ import { pathToFileURL } from 'node:url';
 import mqtt from 'mqtt';
 import { openStorage } from './storage.mjs';
 import { DEMO_DEVICES, PARK_NAME, PARK_STATIONS, parkConfiguration } from './park.mjs';
+import { brokerConnection } from './mqtt_options.mjs';
+import { telegramFromEnv } from './telegram.mjs';
 
 const BIN = /^[A-Za-z0-9_-]{1,48}$/;
 const COMMANDS = ['ping', 'open_lid', 'close_lid'];
@@ -13,11 +15,16 @@ const digest = (value) => createHash('sha256').update(value).digest();
 const topic = (id, kind) => `smartbin/${id}/${kind}`;
 export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptions = {}, port = 3080,
   passwords, mysqlUrl, sqlitePath, parkName = PARK_NAME, stations = PARK_STATIONS,
-  staleMs = 30_000, commandTimeoutMs = 5000 } = {}) {
+  staleMs = 30_000, commandTimeoutMs = 5000, dashboardPassword, notify } = {}) {
   const remote = !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(mqttUrl).hostname);
   if (remote && (!passwords || !['mqtts:', 'wss:'].includes(new URL(mqttUrl).protocol))) {
     throw new Error('Broker từ xa cần TLS và DEVICE_PASSWORDS riêng.');
   }
+  // Mật khẩu Dashboard (tuỳ chọn): bật khi chia sẻ Dashboard ra ngoài qua đường hầm HTTPS.
+  if (dashboardPassword !== undefined && (typeof dashboardPassword !== 'string' || dashboardPassword.length < 8 || dashboardPassword.length > 128)) {
+    throw new Error('DASHBOARD_PASSWORD cần dài 8-128 ký tự.');
+  }
+  const dashboardDigest = dashboardPassword ? digest(dashboardPassword) : null;
   const credentials = new Map(Object.entries(passwords ?? DEMO_DEVICES).map(([id, password]) => {
     if (!BIN.test(id) || typeof password !== 'string' || !password || password.length > 96) throw new Error('Cấu hình DEVICE_PASSWORDS không hợp lệ');
     return [id, digest(password)];
@@ -49,13 +56,20 @@ export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptio
     throw error;
   }
   const pending = new Map();
-  const client = mqtt.connect(mqttUrl, { ...mqttOptions, connectTimeout: 5000, reconnectPeriod: 2000 });
+  // resubscribe: false -> tự đăng ký lại trong sự kiện 'connect' để luôn nhận grants; nếu để mqtt.js tự
+  // đăng ký lại, subscribe() trả grants rỗng sau khi mất mạng và Dashboard kẹt ở trạng thái MQTT lỗi.
+  const client = mqtt.connect(mqttUrl, { ...mqttOptions, connectTimeout: 5000, reconnectPeriod: 2000, resubscribe: false });
   let subscribed = false;
   function publish(id, kind, data) {
     if (!client.connected) return;
     client.publish(topic(id, kind), JSON.stringify(data), { qos: 0, retain: false });
   }
-  const event = (id, kind, now) => sql.run('INSERT INTO events (id, bin_id, at_ms, kind) VALUES (?, ?, ?, ?)', [randomUUID(), id, now, kind]);
+  async function event(id, kind, now, detail = {}) {
+    await sql.run('INSERT INTO events (id, bin_id, at_ms, kind) VALUES (?, ?, ?, ?)', [randomUUID(), id, now, kind]);
+    // Thông báo ngoài (Telegram...) chạy nền: không chặn hàng đợi xử lý MQTT, lỗi không làm hỏng sự kiện.
+    if (notify) Promise.resolve().then(() => notify({ binId: id, kind, at: now, station: locations.get(id) ?? null, ...detail }))
+      .catch((error) => console.error('[Notify]', error.message));
+  }
   let queue = Promise.resolve();
   function enqueue(work) {
     const job = queue.then(work);
@@ -121,8 +135,8 @@ export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptio
       await sql.run('INSERT INTO telemetry (bin_id, at_ms, session_key_hash, seq, fill_level, distance_cm, lid_status, warning, sensor_ok, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [id, now, session.hash, seq, fill_level, distance_cm, lid_status, Number(warning), Number(sensor_ok), source]);
       const bin = current ?? { bin_id: id, online: false };
-      if (warning && !bin.warning) await event(id, 'full', now);
-      if (!warning && bin.warning) await event(id, 'cleared', now);
+      if (warning && !bin.warning) await event(id, 'full', now, { fill_level });
+      if (!warning && bin.warning) await event(id, 'cleared', now, { fill_level });
       if (!sensor_ok && bin.sensor_ok !== false) await event(id, 'sensor_error', now);
       Object.assign(bin, { at_ms: now, fill_level, distance_cm, lid_status, warning, sensor_ok, source });
       bins.set(id, bin);
@@ -156,9 +170,20 @@ export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptio
 
   const assets = new Map([['/', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']], ['/style.css', ['style.css', 'text/css']]]);
   const reply = (res, code, data) => res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }).end(JSON.stringify(data));
+  // HTTP Basic: tên đăng nhập tuỳ ý, chỉ so mật khẩu (so sánh thời gian hằng).
+  function authorized(header) {
+    const [scheme, value] = String(header ?? '').split(' ');
+    if (scheme !== 'Basic' || !value) return false;
+    const decoded = Buffer.from(value, 'base64').toString('utf8');
+    const separator = decoded.indexOf(':');
+    return separator >= 0 && timingSafeEqual(dashboardDigest, digest(decoded.slice(separator + 1)));
+  }
   const http = createServer(async (req, res) => {
     try {
       const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+      if (dashboardDigest && !authorized(req.headers.authorization)) {
+        return res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="SmartBin Dashboard", charset="UTF-8"', 'Cache-Control': 'no-store' }).end();
+      }
       if (req.method === 'GET' && assets.has(pathname)) {
         const [file, mime] = assets.get(pathname);
         const content = await readFile(new URL(`./public/${file}`, import.meta.url));
@@ -205,7 +230,8 @@ export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptio
         });
       }
       if (req.method === 'POST' && pathname === '/api/commands') {
-        if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return reply(res, 403, { error: 'Origin không hợp lệ' });
+        // Cho phép cả https khi Dashboard được chia sẻ qua đường hầm HTTPS (cùng host).
+        if (req.headers.origin && ![`http://${req.headers.host}`, `https://${req.headers.host}`].includes(req.headers.origin)) return reply(res, 403, { error: 'Origin không hợp lệ' });
         if (req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(res, 415, { error: 'Cần application/json' });
         let body = '';
         for await (const part of req) {
@@ -260,12 +286,16 @@ export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptio
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const env = process.env;
-  const server = await startServer({ mqttUrl: env.MQTT_URL, port: Number(env.HTTP_PORT || 3080),
+  const telegram = telegramFromEnv(env); // TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID trong .env, thiếu thì tắt
+  const broker = brokerConnection(env); // MQTT_URL + tài khoản + TLS/SNI/CA, không phụ thuộc nhà cung cấp
+  const server = await startServer({ mqttUrl: broker.url, port: Number(env.HTTP_PORT || 3080),
     ...parkConfiguration(env),
     mysqlUrl: env.MYSQL_URL, sqlitePath: env.SQLITE_PATH,
     passwords: env.DEVICE_PASSWORDS ? JSON.parse(env.DEVICE_PASSWORDS) : undefined,
-    mqttOptions: { username: env.MQTT_USERNAME, password: env.MQTT_PASSWORD } });
-  console.log(`Dashboard: http://127.0.0.1:${server.port} (${env.MYSQL_URL ? 'MySQL' : 'SQLite'})`);
+    dashboardPassword: env.DASHBOARD_PASSWORD || undefined,
+    notify: telegram ?? undefined,
+    mqttOptions: broker.options });
+  console.log(`Dashboard: http://127.0.0.1:${server.port} (${env.MYSQL_URL ? 'MySQL' : 'SQLite'}) | Telegram: ${telegram ? 'bật' : 'tắt'}`);
   process.once('SIGINT', () => { void server.close(); });
   process.once('SIGTERM', () => { void server.close(); });
 }

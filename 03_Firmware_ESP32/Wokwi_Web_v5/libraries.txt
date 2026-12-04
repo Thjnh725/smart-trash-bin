@@ -1,0 +1,4 @@
+# Thư viện cho wokwi.com (Library Manager). Phiên bản khớp platformio.ini.
+ESP32Servo@0.13.0
+PubSubClient
+ArduinoJson

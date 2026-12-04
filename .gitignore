@@ -22,3 +22,6 @@ desktop.ini
 ~$*
 *.log
 13_Server_IoT/data/
+
+# Node-RED v5 chạy cục bộ (userDir sinh lúc chạy)
+04_Dashboard_NodeRED/.node-red-v5/

@@ -1,6 +1,7 @@
 // =====================================================================
 // secrets.example.h - MẪU. Copy thành "secrets.h" rồi điền giá trị thật.
 // secrets.h nằm trong .gitignore -> KHÔNG đưa lên GitHub, KHÔNG chép vào báo cáo/slide.
+// Dùng cho mọi broker MQTT Cloud có TLS (EMQX Cloud Serverless, HiveMQ...): chỉ đổi giá trị.
 // =====================================================================
 #pragma once
 
@@ -8,9 +9,11 @@
 #define WIFI_SSID      "Wokwi-GUEST"
 #define WIFI_PASSWORD  ""
 
-// HiveMQ Cloud > Cluster > Overview > Cluster URL (không kèm mqtts:// và :8883)
-#define MQTT_BROKER    "your-cluster-id.s1.eu.hivemq.cloud"
-// HiveMQ Cloud > Access Management > Credentials (tài khoản dành cho thiết bị)
+// Tên máy broker, KHÔNG kèm mqtts:// và :8883 (ESP32 gửi tên này làm SNI - EMQX bắt buộc).
+// EMQX Cloud: Deployment > Overview > Connection Information > Address, dạng xxxxxxxx.ala.<vùng>.emqxsl.com
+#define MQTT_BROKER    "your-deployment.ala.region.emqxsl.com"
+// Tài khoản MQTT dành cho THIẾT BỊ (EMQX: Access Control > Authentication).
+// ESP32 thật dùng tài khoản riêng; KHÔNG dùng tài khoản của server.
 #define MQTT_USERNAME  "YOUR_DEVICE_USERNAME"
 #define MQTT_PASSWORD  "YOUR_DEVICE_PASSWORD"
 

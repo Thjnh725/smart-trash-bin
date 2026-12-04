@@ -144,6 +144,8 @@ function validate(flows) {
   });
 }
 
+// Bản v5 (build_flows_v5.js) dùng lại build()/validate() mà không ghi đè 2 file v4 bên dưới.
+if (require.main === module) {
 const flows = build();
 validate(flows);
 const dir = path.join(__dirname, '..');
@@ -157,4 +159,5 @@ local.find(n => n.id === 'sb_c1').name = 'BẢN DỰ PHÒNG: broker cục bộ 1
 validate(local);
 fs.writeFileSync(path.join(dir, 'flows_smartbin_local.json'), JSON.stringify(local, null, 2));
 console.log('Đã ghi flows_smartbin.json và flows_smartbin_local.json -', flows.length, 'node');
-module.exports = { build };
+}
+module.exports = { build, validate, F };

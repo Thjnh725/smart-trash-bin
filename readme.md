@@ -77,6 +77,7 @@ Q7S chưa dùng. HC-SR04 và servo dùng VIN trong mô phỏng; tất cả nối
 5. `wokwi.toml` trỏ tới firmware và ELF của environment `demo`.
 
 Với firmware MQTT gốc: mở `03_Firmware_ESP32/PlatformIO`, tạo `include/secrets.h`, điền cấu hình rồi build `pio run -e bin_wokwi_001`. Đã bổ sung `diagram.json` cạnh `wokwi.toml`. Xem `README_Smart_Trash_Bin.md` để cấu hình HiveMQ và Node-RED.
+Phương án B (sketch v5 trên wokwi.com + EMQX Cloud Serverless + chia sẻ Dashboard): xem `HUONG_DAN_DEMO.md`, mục 6. Thông báo Telegram (tuỳ chọn): mục 7. Node-RED Dashboard cho v5: mục 8.
 
 ## Kịch bản demo dự kiến
 

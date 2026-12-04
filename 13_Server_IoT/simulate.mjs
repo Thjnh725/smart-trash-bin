@@ -3,9 +3,13 @@ import { createInterface } from 'node:readline';
 import { SmartBinStateMachine } from '../3D/src/sim/binStateMachine.js';
 import { DeviceSession } from '../3D/src/mqtt/deviceSession.js';
 import { DEMO_DEVICES, PARK_STATIONS } from './park.mjs';
+import { brokerConnection } from './mqtt_options.mjs';
 
 const env = process.env;
-const url = env.MQTT_URL || 'mqtt://127.0.0.1:1883';
+// Thiết bị giả lập trên broker cloud nên dùng tài khoản THIẾT BỊ riêng (SIM_MQTT_USERNAME/PASSWORD),
+// không dùng tài khoản smartbin-server.
+const { url, options: brokerOptions } = brokerConnection({ ...env,
+  MQTT_USERNAME: env.SIM_MQTT_USERNAME || env.MQTT_USERNAME, MQTT_PASSWORD: env.SIM_MQTT_PASSWORD || env.MQTT_PASSWORD });
 const brokerUrl = new URL(url);
 const local = ['127.0.0.1', 'localhost', '[::1]'].includes(brokerUrl.hostname);
 if (!local && (!['mqtts:', 'wss:'].includes(brokerUrl.protocol) || !env.SIM_BIN_ID || !env.SIM_DEVICE_PASSWORD)) {
@@ -14,7 +18,7 @@ if (!local && (!['mqtts:', 'wss:'].includes(brokerUrl.protocol) || !env.SIM_BIN_
 
 function simulateBin(id, password, initialFill) {
   const root = `smartbin/${id}`;
-  const client = mqtt.connect(url, { username: env.MQTT_USERNAME, password: env.MQTT_PASSWORD,
+  const client = mqtt.connect(url, { ...brokerOptions,
     will: { topic: `${root}/availability`, payload: 'offline', qos: 1, retain: true } });
   const bin = new SmartBinStateMachine();
   if (initialFill > 0) bin.setPhysicalFill(initialFill);
