@@ -207,7 +207,7 @@ Link `trycloudflare.com` chỉ sống khi máy bạn bật và cửa sổ `cloud
 
 Server IoT (không phải ESP32) gửi tin Telegram khi trạng thái thùng **thay đổi**: thùng đầy (cảnh báo bật từ 90%), hết đầy (sau khi đổ rác, dưới 80%), mất kết nối (offline) và lỗi cảm biến đo mức rác. Tin có mã thùng, vị trí, mức đầy và giờ Việt Nam. Bot token chỉ nằm trong `.env` trên máy chạy server, không xuất hiện trong sketch Wokwi công khai. Topic MQTT, firmware và Dashboard không thay đổi. Dùng được cho cả bản local (mục 1) và bản cloud (mục 6).
 
-Chống spam: mỗi thùng, mỗi loại sự kiện gửi tối đa một lần trong `TELEGRAM_COOLDOWN_S` giây (mặc định 300). Lỗi mạng khi gửi Telegram chỉ ghi log, không làm chậm việc nhận dữ liệu MQTT.
+Chống spam: mỗi thùng, mỗi loại sự kiện gửi tối đa một lần trong `TELEGRAM_COOLDOWN_S` giây (mặc định 60). Tin bị bỏ qua do chống spam hoặc gửi thành công đều hiện trên cửa sổ server. Lỗi mạng khi gửi Telegram chỉ ghi log, không làm chậm việc nhận dữ liệu MQTT.
 
 ### 7.1. Tạo bot
 
@@ -268,3 +268,29 @@ npm run start:v5
 - Nhóm **Mức đầy theo thời gian** vẽ mức đầy (%) của từng thùng trong 1 giờ gần nhất, kèm đường ngưỡng cảnh báo 90%. Khi demo, kéo thanh khoảng cách HC-SR04 đo mức rác trên Wokwi để thấy đường đi lên, vượt 90% thì bật cảnh báo.
 - Node-RED chỉ mở trên máy bạn. **Không** chia sẻ cổng 1880 qua đường hầm, vì editor không có mật khẩu. Để giảng viên tự kiểm tra từ xa, chia sẻ Dashboard của Server IoT (mục 6.6). Khi trình diễn trực tiếp, mở Node-RED trên máy bạn.
 - Sửa flow: sửa `functions/*.js` rồi chạy `npm run build`. Kiểm thử: `npm test`.
+
+## 9. Dashboard quản lý nhiều thùng
+
+Dashboard của Server IoT (http://127.0.0.1:3080) được thiết kế như một hệ thống quản lý cả công viên:
+
+- **Tổng quan:** tổng số thùng (theo nguồn: Wokwi, ESP32 thật, mô phỏng), số thùng đang hoạt động, cần thu gom (≥ 90%), sắp đầy (70–89%), mất kết nối, lỗi cảm biến, mức đầy trung bình. Bấm vào một ô để lọc danh sách.
+- **Bản đồ vị trí:** 8 vị trí trong công viên, mỗi thùng hiện mã và % đầy, màu theo trạng thái; thùng cần thu gom nhấp nháy.
+- **Lộ trình thu gom:** các thùng cần thu gom xếp theo thứ tự ưu tiên (đầy nhất trước).
+- **Cảnh báo gần đây:** báo đầy, đã thu gom, mất kết nối, lỗi cảm biến của mọi thùng (API `/api/events`).
+- **Danh sách thùng:** tìm kiếm, lọc theo trạng thái, sắp xếp; mỗi dòng có Ping / Mở nắp / Đóng nắp; bấm vào dòng để xem chi tiết và lịch sử.
+
+**Dữ liệu demo:** thùng `BIN_WOKWI_001` (CV-01, cổng chính) là firmware thật chạy trên Wokwi. Bảy thùng còn lại (`BIN_SIM_002`…`BIN_SIM_008`, CV-02…CV-08) là thiết bị giả lập, ghi rõ nguồn "Mô phỏng" trên Dashboard. Chúng cũng xác thực bằng mật khẩu ứng dụng riêng và gửi dữ liệu qua EMQX như thiết bị thật. Chạy song song với server:
+
+```powershell
+cd 13_Server_IoT
+npm run demo
+```
+
+- Danh sách thùng giả lập lấy từ `SIM_BIN_IDS` trong `.env`, mật khẩu ứng dụng từ `DEVICE_PASSWORDS`, vị trí từ `PARK_STATIONS`.
+- Chế độ tự chạy: mức rác mỗi thùng tăng dần với tốc độ khác nhau; thùng đầy khoảng 2 phút thì "đội vệ sinh" thu gom về 0%. Tắt bằng `SIM_AUTO=0`. Gõ lệnh trong cửa sổ để điều khiển tay, ví dụ `full 3`, `empty 3`, `fault 5`, `recover 5`.
+- Thùng giả lập dùng tài khoản EMQX trong `MQTT_USERNAME` (`smartbin-server`). Muốn tách riêng, tạo tài khoản `smartbin-sim` với quyền trên `smartbin/BIN_SIM_.../#` rồi đặt `SIM_MQTT_USERNAME`, `SIM_MQTT_PASSWORD`.
+- Telegram cũng báo cho các thùng giả lập. Nếu thấy nhiều tin, đặt `SIM_AUTO=0` hoặc tăng `TELEGRAM_COOLDOWN_S`.
+
+**Mô hình 3D đồng bộ với thùng thật (Digital Twin qua Server IoT):** trên Dashboard bấm **Mô hình 3D** (góc trên, tự chọn thùng Wokwi/ESP32) hoặc nút **3D** ở từng dòng. Trang mở dạng `/sim3d/?bin=BIN_WOKWI_001`, lấy trạng thái thùng từ server mỗi giây (mức đầy, thanh 8 LED, cảnh báo, nắp, tay, lỗi cảm biến) và nút **Mở nắp / Đóng nắp** gửi lệnh thật qua server (có mã phiên). Không cần nhập tài khoản MQTT vào trình duyệt. Mở trang 3D không có `?bin=` thì chạy mô phỏng cục bộ như cũ.
+
+**Điều khiển Wokwi từ trang 3D (giả lập cảm biến từ xa):** khi trang 3D theo dõi thùng Wokwi hoặc thùng giả lập, các nút **Đưa tay tới / Rời tay / Thêm rác / Làm đầy 95% / Thu gom / Lỗi cảm biến / Khôi phục** gửi lệnh `sim_hand`, `sim_fill`, `sim_fault`, `sim_clear` qua Server IoT (có mã phiên). Firmware Wokwi thay số đo HC-SR04 bằng giá trị được gửi, nhưng vẫn xử lý bằng **đúng logic thật**: xác nhận tay 2 mẫu, đóng nắp sau 3 giây, chỉ đo mức rác khi nắp đóng 1 giây, lọc trung vị, cảnh báo bật 90% / tắt 80%. Telemetry khi đó có thêm `"sim_override": true`. Giá trị giả lập tự hết hạn (tay 30 giây, mức rác 10 phút), bấm **Khôi phục** để quay lại thanh trượt trên Wokwi. Phần này chỉ biên dịch trong bản Wokwi (`RUN_ON_WOKWI=1`); ESP32 thật không nhận lệnh `sim_*`, và server cũng từ chối gửi lệnh này tới thiết bị có nguồn `esp32`. Khi thuyết trình, nên nói rõ đây là chức năng demo và vẫn có thể thao tác trực tiếp bằng thanh trượt trên Wokwi.

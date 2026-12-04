@@ -21,8 +21,13 @@ export const DEFAULT_CONFIG = {
   lidMaxAngleDeg: 90,
 
   // Vị trí cảm biến (cm)
-  // HC-SR04 #1 gắn mặt trước thân thùng, hướng ra trước (+Z), có thể chỉnh độ cao theo thùng thật
-  handSensorHeightCm: 33,
+  // HC-SR04 #1 gắn trên ĐỈNH thùng như thùng rác cảm ứng thương mại: trên vành cố định ở mép trước
+  // (nhô ra trước mép nắp), mắt cảm biến hướng LÊN (+Y). Người dùng vẫy tay phía trên mép trước thùng.
+  // Không gắn lên tấm nắp (nắp lật sẽ làm cảm biến quay theo) và không gắn sau bản lề
+  // (nắp mở 90° đứng sát chùm sóng phía sau, dội sóng làm cảm biến tưởng còn tay).
+  // GIẢ ĐỊNH CƠ KHÍ: vị trí chỉnh được trong cấu hình, cần đo lại theo thùng thật.
+  handSensorFrontOffsetCm: 2.6, // tâm cảm biến nằm trước mặt trước thân thùng bao nhiêu cm
+  handSensorMountHeightCm: 0.5, // mặt cảm biến cao hơn mép trên thân thùng bao nhiêu cm
   // HC-SR04 #2 gắn mặt dưới cánh nắp lật, chiếu thẳng xuống khoang rác khi nắp đóng
   fillSensorForwardOffsetCm: 0.5,
 
@@ -46,9 +51,9 @@ export const DEFAULT_CONFIG = {
   alertOnPct: 90,
   alertOffPct: 80,
 
-  // Tốc độ chuyển động cơ khí minh họa & chu kỳ telemetry (khớp firmware: 10s heartbeat, >=1s min gap)
+  // Tốc độ chuyển động cơ khí minh họa & chu kỳ telemetry (khớp firmware: định kỳ 60 s, >=1s min gap)
   lidSpeedDegPerSec: 135,
-  telemetryIntervalMs: 10000,
+  telemetryIntervalMs: 60000, // khớp TELEMETRY_MS của firmware v5 (gửi ngay khi đổi, định kỳ 60 s)
   minPublishGapMs: 1000,
   fwVersion: 'sim3d-2.0',
 };
@@ -59,7 +64,7 @@ export const DEFAULT_CONFIG = {
  */
 export const GPIO_MAPPING = [
   {
-    component: 'HC-SR04 #1 (Phát hiện tay — mặt trước thùng)',
+    component: 'HC-SR04 #1 (Phát hiện tay — trên đỉnh, mép trước, hướng lên)',
     interface: 'Ultrasonic TRIG / ECHO',
     pins: 'TRIG: GPIO 5 | ECHO: GPIO 18 (mạch thật qua cầu chia áp 1kΩ/2kΩ)',
     wireColor: 'Xanh dương',
@@ -129,7 +134,7 @@ export const WIRE_LEGEND = [
 export const ASSUMPTIONS_LIST = [
   'Tài liệu giảng viên esp32-74hc595-mqtt.html chưa có bản đọc được trong dự án (theo readme.md gốc mới chỉ thấy trên OneDrive ở trạng thái Loading); do đó phần tích hợp 74HC595 với firmware MQTT dựa trên hợp nhất 03_Firmware_ESP32 và 12_Demo_Wokwi_74HC595.',
   'Kích thước thùng mặc định 26 × 26 × 45 cm (thành dày 0.45 cm, nắp dày 1.6 cm, gờ nắp 0.6 cm) là giả định cơ khí để khớp khoảng cách hiệu chuẩn cảm biến rỗng 40 cm và đầy 5 cm.',
-  'HC-SR04 #1 phát hiện tay gắn ở mặt trước thân thùng tại độ cao mặc định 33 cm (chỉnh được trong cấu hình), hướng thẳng ra trước (+Z) theo chú thích của config.h để không bị che hoặc xoay khi nắp mở 90°.',
+  'HC-SR04 #1 phát hiện tay gắn trên đỉnh thùng, trên vành cố định nhô ra trước mép nắp khoảng 2.6 cm, hướng thẳng lên (+Y) giống thùng rác cảm ứng thương mại: người dùng vẫy tay phía trên mép trước, cách ≤ 20 cm. Cảm biến không gắn lên tấm nắp nên không quay theo khi nắp lật, và nắp mở về phía sau nên không che chùm sóng. Vị trí là giả định cơ khí, chỉnh được trong cấu hình.',
   'HC-SR04 #2 đo mức rác gắn mặt dưới nắp lật, chiếu xuống khoang chứa (-Y) và chỉ đo khi nắp đóng ổn định ≥ 1 giây.',
   'Servo SG90 gắn ở giá đỡ sau-phải cạnh trục bản lề, truyền động qua tay đòn và thanh đẩy minh họa; đây là mô hình 3D minh họa kỹ thuật, không phải bản vẽ chế tạo CAD hay dữ liệu in 3D.',
 ];
@@ -153,12 +158,17 @@ export function normalizeConfig(input = {}) {
   merged.lidThicknessCm = clamp(Number(merged.lidThicknessCm) || DEFAULT_CONFIG.lidThicknessCm, 0.8, 4.0);
   merged.lidMaxAngleDeg = clamp(Number(merged.lidMaxAngleDeg) || DEFAULT_CONFIG.lidMaxAngleDeg, 30, 90);
 
-  const minHandY = 10;
-  const maxHandY = Math.max(14, merged.heightCm - 8);
-  merged.handSensorHeightCm = clamp(
-    Number(merged.handSensorHeightCm) || DEFAULT_CONFIG.handSensorHeightCm,
-    minHandY,
-    maxHandY
+  // Cụm cảm biến tay phải nằm trước mép nắp (gờ nắp + nửa giá đỡ 1.4 cm) để nắp đóng/mở không chạm.
+  const lidOverhang = Number(merged.lidOverhangCm) || DEFAULT_CONFIG.lidOverhangCm;
+  merged.handSensorFrontOffsetCm = clamp(
+    Number(merged.handSensorFrontOffsetCm) || DEFAULT_CONFIG.handSensorFrontOffsetCm,
+    lidOverhang + 1.6,
+    8
+  );
+  merged.handSensorMountHeightCm = clamp(
+    Number(merged.handSensorMountHeightCm) ?? DEFAULT_CONFIG.handSensorMountHeightCm,
+    0,
+    4
   );
   merged.fillSensorForwardOffsetCm = clamp(
     Number(merged.fillSensorForwardOffsetCm) ?? DEFAULT_CONFIG.fillSensorForwardOffsetCm,

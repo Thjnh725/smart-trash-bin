@@ -2,40 +2,97 @@
 <html lang="vi">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Smart Trash Bin</title>
+<title>Smart Trash Bin · Quản lý thùng rác</title>
 <link rel="stylesheet" href="/style.css">
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">♻</span>
+    <div><p class="eyebrow">SMART TRASH BIN · HỆ THỐNG QUẢN LÝ</p><h1 id="park-name">Giám sát thùng rác</h1></div>
+  </div>
+  <div class="topbar-side">
+    <p id="connection" class="pill" role="status">Đang kết nối…</p>
+    <p id="updated" class="muted"></p>
+    <a id="link-3d" class="link-button" href="/sim3d/" target="_blank" rel="noopener">Mô hình 3D</a>
+  </div>
+</header>
 <main>
-  <header><div><p class="eyebrow">SMART TRASH BIN</p><h1 id="park-name">Giám sát thùng rác</h1></div><div><p id="connection" role="status">Đang kết nối…</p><a href="/sim3d/">Mở mô phỏng 3D</a></div></header>
-  <div class="park-overview">
+  <section class="kpis" aria-label="Tổng quan">
+    <button type="button" class="kpi" data-filter="all"><span>Tổng số thùng</span><strong id="kpi-total">—</strong><small id="kpi-total-sub">&nbsp;</small></button>
+    <button type="button" class="kpi" data-filter="online"><span>Đang hoạt động</span><strong id="kpi-online">—</strong><small id="kpi-online-sub">&nbsp;</small></button>
+    <button type="button" class="kpi kpi-full" data-filter="full"><span>Cần thu gom (≥ 90%)</span><strong id="kpi-full">—</strong><small>Đã báo đầy</small></button>
+    <button type="button" class="kpi kpi-warn" data-filter="soon"><span>Sắp đầy (70–89%)</span><strong id="kpi-soon">—</strong><small>Nên đưa vào lượt sau</small></button>
+    <button type="button" class="kpi kpi-off" data-filter="offline"><span>Mất kết nối</span><strong id="kpi-offline">—</strong><small>Kiểm tra nguồn / mạng</small></button>
+    <button type="button" class="kpi kpi-fault" data-filter="fault"><span>Lỗi cảm biến</span><strong id="kpi-fault">—</strong><small>Cần bảo trì</small></button>
+    <div class="kpi kpi-avg"><span>Mức đầy trung bình</span><strong id="kpi-avg">—</strong><div class="meter"><i id="kpi-avg-bar"></i></div></div>
+  </section>
+
+  <div class="grid-2">
     <section aria-labelledby="map-title">
-      <h2 id="map-title">Sơ đồ vị trí thùng</h2>
+      <div class="section-head"><h2 id="map-title">Bản đồ vị trí thùng</h2>
+        <ul class="legend" aria-label="Chú thích">
+          <li><i class="dot ok"></i>Bình thường</li><li><i class="dot soon"></i>Sắp đầy</li><li><i class="dot full"></i>Cần thu gom</li><li><i class="dot fault"></i>Lỗi cảm biến</li><li><i class="dot off"></i>Mất kết nối</li>
+        </ul>
+      </div>
       <div id="park-map" class="park-map">
         <div class="map-path" aria-hidden="true"></div>
         <div class="map-lake" aria-hidden="true">Hồ</div>
-        <div class="map-playground" aria-hidden="true"></div>
+        <div class="map-playground" aria-hidden="true">Khu vui chơi</div>
+        <div class="map-gate" aria-hidden="true">Cổng</div>
         <div id="map-markers"></div>
       </div>
-      <p id="map-caption" class="map-caption">Sơ đồ minh họa. Chọn một mã thùng để xem vị trí và lịch sử.</p>
+      <p id="map-caption" class="muted small">Sơ đồ minh họa. Bấm vào một thùng để xem chi tiết và lịch sử.</p>
     </section>
-    <section class="collection-panel" aria-labelledby="collection-title">
-      <h2 id="collection-title">Cần thu gom <span id="collection-count" class="count">—</span></h2>
-      <p id="collection-status" role="status">Đang nhận trạng thái từ các thùng…</p>
-      <ul id="collection" class="collection-list"></ul>
-    </section>
+
+    <div class="side-stack">
+      <section class="collection-panel" aria-labelledby="collection-title">
+        <div class="section-head"><h2 id="collection-title">Lộ trình thu gom <span id="collection-count" class="count">—</span></h2></div>
+        <p id="collection-status" class="muted small" role="status">Đang nhận trạng thái từ các thùng…</p>
+        <ol id="collection" class="collection-list"></ol>
+      </section>
+      <section aria-labelledby="alerts-title">
+        <div class="section-head"><h2 id="alerts-title">Cảnh báo gần đây</h2></div>
+        <ul id="alerts" class="alert-list"><li class="muted small">Chưa có sự kiện.</li></ul>
+      </section>
+    </div>
   </div>
-  <section aria-labelledby="live-title"><h2 id="live-title">Tất cả thùng <span id="device-count" class="count">—</span></h2><div id="devices" class="cards"></div></section>
-  <section aria-labelledby="history-title">
-    <h2 id="history-title">Lịch sử và thống kê</h2>
+
+  <section aria-labelledby="fleet-title">
+    <div class="section-head">
+      <h2 id="fleet-title">Danh sách thùng <span id="device-count" class="count">—</span></h2>
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Tìm mã, khu vực…" aria-label="Tìm thùng">
+        <div class="chips" role="group" aria-label="Lọc theo trạng thái">
+          <button type="button" class="chip is-active" data-filter="all">Tất cả</button>
+          <button type="button" class="chip" data-filter="full">Cần thu gom</button>
+          <button type="button" class="chip" data-filter="soon">Sắp đầy</button>
+          <button type="button" class="chip" data-filter="offline">Mất kết nối</button>
+          <button type="button" class="chip" data-filter="fault">Lỗi cảm biến</button>
+        </div>
+        <label class="sort">Sắp xếp
+          <select id="sort"><option value="fill">Sắp đầy trước</option><option value="code">Mã vị trí</option><option value="seen">Cập nhật gần nhất</option></select>
+        </label>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="fleet">
+        <thead><tr><th>Vị trí</th><th>Thiết bị</th><th class="w-fill">Mức đầy</th><th>Nắp</th><th>Trạng thái</th><th>Cập nhật</th><th>Điều khiển</th></tr></thead>
+        <tbody id="fleet"><tr><td colspan="7" class="muted">Đang chờ thiết bị xác thực và gửi heartbeat.</td></tr></tbody>
+      </table>
+    </div>
+    <p id="message" class="muted small" role="status"></p>
+  </section>
+
+  <section aria-labelledby="history-title" id="history-section">
+    <div class="section-head"><h2 id="history-title">Chi tiết và lịch sử thùng</h2></div>
     <form id="filters">
       <label>Thùng <select id="bin" required></select></label>
       <label>Từ <input type="datetime-local" id="from" required></label>
       <label>Đến <input type="datetime-local" id="to"></label>
-      <button type="submit">Tra cứu</button><button type="button" id="export" disabled>Tải CSV</button>
+      <button type="submit">Tra cứu</button><button type="button" id="export" class="secondary" disabled>Tải CSV</button>
     </form>
-    <p id="message" role="status"></p>
     <div class="cards" id="summary"></div>
     <canvas id="chart" width="1100" height="260" aria-label="Biểu đồ mức đầy theo thời gian"></canvas>
-    <p id="history-caption"></p>
+    <p id="history-caption" class="muted small"></p>
     <div class="tables">
       <div><h3>Số đo gần nhất</h3><table><thead><tr><th>Thời điểm</th><th>Mức đầy</th><th>Nắp</th><th>Cảm biến</th></tr></thead><tbody id="readings"></tbody></table></div>
       <div><h3>Sự kiện</h3><table><thead><tr><th>Thời điểm</th><th>Trạng thái</th></tr></thead><tbody id="events"></tbody></table></div>

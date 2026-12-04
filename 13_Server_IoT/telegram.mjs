@@ -6,7 +6,7 @@
 //
 // Chỉ gửi khi trạng thái ĐỔI (server đã lọc): full, cleared, offline, sensor_error.
 // Chống spam: mỗi cặp (thùng, loại sự kiện) gửi tối đa 1 lần trong TELEGRAM_COOLDOWN_S
-// (mặc định 300 s). Gửi chạy nền, lỗi mạng không làm chậm xử lý MQTT.
+// (mặc định 60 s, đủ chống spam mà demo vẫn thấy tin). Gửi chạy nền, lỗi mạng không làm chậm xử lý MQTT.
 // Log lỗi KHÔNG in token (token nằm trong URL của Bot API).
 // =====================================================================
 export const TELEGRAM_KINDS = ['full', 'cleared', 'offline', 'sensor_error'];
@@ -31,8 +31,8 @@ export function formatMessage({ binId, kind, at, station, fill_level: fill }) {
 }
 
 // Trả về hàm notify(event) hoặc null nếu chưa cấu hình. Ném lỗi nếu cấu hình sai định dạng.
-export function createTelegramNotifier({ token, chatId, cooldownMs = 300_000, fetchFn = globalThis.fetch,
-  timeoutMs = 10_000, log = console.error } = {}) {
+export function createTelegramNotifier({ token, chatId, cooldownMs = 60_000, fetchFn = globalThis.fetch,
+  timeoutMs = 10_000, log = console.error, info = console.log } = {}) {
   if (!token && !chatId) return null;
   if (!TOKEN.test(token ?? '')) throw new Error('TELEGRAM_BOT_TOKEN không đúng định dạng <số>:<chuỗi> của BotFather.');
   if (!CHAT.test(chatId ?? '')) throw new Error('TELEGRAM_CHAT_ID phải là số (vd. 123456789 hoặc -100...) hoặc @ten_kenh.');
@@ -44,7 +44,10 @@ export function createTelegramNotifier({ token, chatId, cooldownMs = 300_000, fe
     if (!TELEGRAM_KINDS.includes(event.kind)) return false;
     const key = `${event.binId}:${event.kind}`;
     const previous = lastSent.get(key);
-    if (previous !== undefined && event.at - previous < cooldownMs) return false;
+    if (previous !== undefined && event.at - previous < cooldownMs) {
+      info(`[Telegram] bỏ qua ${event.kind} - ${event.binId}: đã gửi cách đây ${Math.round((event.at - previous) / 1000)} s (chống spam)`);
+      return false;
+    }
     lastSent.set(key, event.at);
     try {
       const res = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -55,6 +58,7 @@ export function createTelegramNotifier({ token, chatId, cooldownMs = 300_000, fe
         log(`[Telegram] gửi thất bại: HTTP ${res.status}${body?.description ? ` - ${String(body.description).slice(0, 120)}` : ''}`);
         return false;
       }
+      info(`[Telegram] đã gửi: ${event.kind} - ${event.binId}`); // để thấy trên cửa sổ server khi demo
       return true;
     } catch (error) {
       log(`[Telegram] không gửi được: ${error.name === 'TimeoutError' ? 'quá thời gian chờ' : error.name}`);

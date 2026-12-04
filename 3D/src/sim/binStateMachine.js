@@ -321,7 +321,7 @@ export class SmartBinStateMachine {
   approachHand(distanceCm = this.config.handApproachDistanceCm) {
     this.handPresent = true;
     this.handDistanceCm = clamp(distanceCm, 2, this.config.handTriggerCm);
-    this._emit('Đưa tay tới', `Bàn tay tiến vào vùng ${this.handDistanceCm.toFixed(1)} cm trước HC-SR04`);
+    this._emit('Đưa tay tới', `Bàn tay đưa tới phía trên HC-SR04, cách ${this.handDistanceCm.toFixed(1)} cm`);
   }
 
   leaveHand() {

@@ -243,8 +243,8 @@ export class DashboardUI {
                       <input id="cfg-lid-angle" type="number" step="1" min="30" max="90" />
                     </div>
                     <div class="field">
-                      <label for="cfg-hand-height">Độ cao cảm biến tay (cm)</label>
-                      <input id="cfg-hand-height" type="number" step="0.5" min="10" max="80" />
+                      <label for="cfg-hand-offset">Cảm biến tay nhô trước mép thùng (cm)</label>
+                      <input id="cfg-hand-offset" type="number" step="0.1" min="2" max="8" />
                     </div>
                     <div class="field">
                       <label for="cfg-fill-offset">Lệch tâm cảm biến nắp (cm)</label>
@@ -472,7 +472,7 @@ export class DashboardUI {
         depthCm: Number(this.rootEl.querySelector('#cfg-depth').value),
         heightCm: Number(this.rootEl.querySelector('#cfg-height').value),
         lidMaxAngleDeg: Number(this.rootEl.querySelector('#cfg-lid-angle').value),
-        handSensorHeightCm: Number(this.rootEl.querySelector('#cfg-hand-height').value),
+        handSensorFrontOffsetCm: Number(this.rootEl.querySelector('#cfg-hand-offset').value),
         fillSensorForwardOffsetCm: Number(this.rootEl.querySelector('#cfg-fill-offset').value),
         emptyDistanceCm: Number(this.rootEl.querySelector('#cfg-empty-cm').value),
         fullDistanceCm: Number(this.rootEl.querySelector('#cfg-full-cm').value),
@@ -529,7 +529,7 @@ export class DashboardUI {
     this.rootEl.querySelector('#cfg-depth').value = config.depthCm;
     this.rootEl.querySelector('#cfg-height').value = config.heightCm;
     this.rootEl.querySelector('#cfg-lid-angle').value = config.lidMaxAngleDeg;
-    this.rootEl.querySelector('#cfg-hand-height').value = config.handSensorHeightCm;
+    this.rootEl.querySelector('#cfg-hand-offset').value = config.handSensorFrontOffsetCm;
     this.rootEl.querySelector('#cfg-fill-offset').value = config.fillSensorForwardOffsetCm;
     this.rootEl.querySelector('#cfg-empty-cm').value = config.emptyDistanceCm;
     this.rootEl.querySelector('#cfg-full-cm').value = config.fullDistanceCm;

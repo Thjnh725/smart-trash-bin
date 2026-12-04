@@ -32,7 +32,7 @@ test('MQTT, xác thực, cảnh báo thu gom độc lập cho ba vị trí, lị
   const ids = [id, `${id}_2`, `${id}_3`];
   const directory = await mkdtemp(join(tmpdir(), 'smartbin-'));
   const config = { mqttUrl, port: 0, passwords: Object.fromEntries(ids.map((bin) => [bin, 'test-password'])),
-    stations: Object.fromEntries(Object.values(PARK_STATIONS).map((station, i) => [ids[i], station])),
+    stations: Object.fromEntries(Object.values(PARK_STATIONS).slice(0, ids.length).map((station, i) => [ids[i], station])),
     sqlitePath: join(directory, 'test.sqlite'),
     mysqlUrl: process.env.SMARTBIN_TEST_MYSQL, staleMs: 1400, commandTimeoutMs: 450,
     notify: (event) => { notified.push(event); } };
@@ -79,6 +79,12 @@ test('MQTT, xác thực, cảnh báo thu gom độc lập cho ba vị trí, lị
     assert.equal(Number(saved.summary.peak_fill), 94);
     assert.equal(Number(saved.summary.full_events), 1);
     assert.equal('key' in saved.telemetry[0], false);
+    // Số đo không đổi -> không lưu thêm dòng (chống phình database), nhưng vẫn cập nhật trạng thái trực tiếp
+    await publish('telemetry', { ...sample, seq: 3, distance_cm: 7.2, key });
+    await publish('telemetry', { ...sample, seq: 4, key });
+    await waitFor(async () => (await live()).bins.some((bin) => bin.bin_id === id && bin.distance_cm === 7.1 && bin.at_ms));
+    await delay(200);
+    assert.equal(Number((await history()).summary.samples), 1);
 
     const command = await control('open_lid');
     assert.equal(command.status, 202);
@@ -86,6 +92,16 @@ test('MQTT, xác thực, cảnh báo thu gom độc lập cho ba vị trí, lị
     assert.equal(sent.key, key);
     await publish('response', { req_id: sent.req_id, cmd: sent.cmd, key, ok: true, detail: 'nap mo' });
     await waitFor(async () => (await history()).commands.some((m) => m.req_id === sent.req_id && m.status === 'success'));
+    // Lệnh giả lập cảm biến (trang 3D) cho thùng mô phỏng: kiểm tra giá trị và chuyển kèm value
+    const sim = (cmd, value) => request('/api/commands', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bin_id: id, cmd, value }) });
+    assert.equal((await sim('sim_fill', 150)).status, 400);
+    assert.equal((await sim('sim_hand', 'yes')).status, 400);
+    const simFill = await sim('sim_fill', 50);
+    assert.equal(simFill.status, 202);
+    const simSent = await waitFor(() => incoming.find((m) => m.req_id === simFill.data.req_id));
+    assert.equal(simSent.value, 50);
+    assert.equal(simSent.key, key);
     const timed = await control('ping');
     assert.equal(timed.status, 202);
     await waitFor(async () => (await history()).commands.some((m) => m.req_id === timed.data.req_id && m.status === 'timeout'));
@@ -109,6 +125,12 @@ test('MQTT, xác thực, cảnh báo thu gom độc lập cho ba vị trí, lị
     await publish('telemetry', { ...sample, seq: 4, key: key2, fill_level: 0, warning: false }, ids[1]);
     await waitFor(async () => (await live()).collection.map((bin) => bin.bin_id).join() === id);
     await waitFor(async () => (await request('/api/status')).data.bins.some((bin) => bin.bin_id === id && !bin.online));
+    // Cảnh báo gần đây của mọi thùng (Dashboard quản lý nhiều thùng)
+    const recent = (await request('/api/events?limit=50')).data;
+    assert.ok(recent.some((e) => e.bin_id === id && e.kind === 'full' && e.station.code === 'CV-01'));
+    assert.ok(recent.some((e) => e.bin_id === ids[1] && e.kind === 'cleared'));
+    assert.equal(recent.some((e) => e.kind === 'auth_pass'), false);
+    assert.ok(recent.every((e, i) => i === 0 || recent[i - 1].at_ms >= e.at_ms));
     // Thông báo ngoài (Telegram) nhận đúng các sự kiện đổi trạng thái, kèm vị trí và mức đầy.
     await waitFor(() => notified.some((e) => e.binId === id && e.kind === 'offline'));
     const fullEvent = notified.find((e) => e.binId === id && e.kind === 'full');

@@ -10,12 +10,16 @@ import { telegramFromEnv } from './telegram.mjs';
 
 const BIN = /^[A-Za-z0-9_-]{1,48}$/;
 const COMMANDS = ['ping', 'open_lid', 'close_lid'];
+// Lệnh giả lập cảm biến từ xa (trang 3D điều khiển Wokwi / thùng giả lập). KHÔNG gửi tới ESP32 thật.
+const SIM_COMMANDS = { sim_hand: (v) => typeof v === 'boolean', sim_fill: (v) => Number.isInteger(v) && v >= 0 && v <= 100,
+  sim_fault: (v) => v === undefined, sim_clear: (v) => v === undefined };
 const SOURCES = ['esp32', 'wokwi', 'sim3d'];
 const digest = (value) => createHash('sha256').update(value).digest();
 const topic = (id, kind) => `smartbin/${id}/${kind}`;
 export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptions = {}, port = 3080,
   passwords, mysqlUrl, sqlitePath, parkName = PARK_NAME, stations = PARK_STATIONS,
-  staleMs = 30_000, commandTimeoutMs = 5000, dashboardPassword, notify } = {}) {
+  staleMs = 30_000, commandTimeoutMs = 10_000, // 10 s: Wokwi chạy chậm hơn thời gian thực
+  dashboardPassword, notify, storeEveryMs = 300_000 } = {}) {
   const remote = !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(mqttUrl).hostname);
   if (remote && (!passwords || !['mqtts:', 'wss:'].includes(new URL(mqttUrl).protocol))) {
     throw new Error('Broker từ xa cần TLS và DEVICE_PASSWORDS riêng.');
@@ -130,15 +134,24 @@ export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptio
       if (!Number.isSafeInteger(seq) || seq < 0 || (fill_level !== null && (!Number.isInteger(fill_level) || fill_level < 0 || fill_level > 100)) ||
         (distance_cm !== null && (!Number.isFinite(distance_cm) || distance_cm < 2 || distance_cm > 400)) ||
         !['open', 'closed'].includes(lid_status) || typeof warning !== 'boolean' || typeof sensor_ok !== 'boolean' || !SOURCES.includes(source)) return;
+      const bin = current ?? { bin_id: id, online: false };
+      // Gói lặp (MQTT QoS 1 có thể giao lại) trong cùng phiên: bỏ qua.
+      if (bin.seq_session === session.hash && seq <= bin.last_seq) return;
       const existing = await sql.all('SELECT 1 FROM telemetry WHERE bin_id = ? AND session_key_hash = ? AND seq = ?', [id, session.hash, seq]);
       if (existing.length) return;
-      await sql.run('INSERT INTO telemetry (bin_id, at_ms, session_key_hash, seq, fill_level, distance_cm, lid_status, warning, sensor_ok, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [id, now, session.hash, seq, fill_level, distance_cm, lid_status, Number(warning), Number(sensor_ok), source]);
-      const bin = current ?? { bin_id: id, online: false };
+      Object.assign(bin, { seq_session: session.hash, last_seq: seq });
+      // Chống phình database: chỉ LƯU khi trạng thái đổi (mức đầy, nắp, cảnh báo, cảm biến) hoặc đã quá
+      // storeEveryMs (mặc định 5 phút) kể từ lần lưu trước. Dashboard vẫn hiển thị số mới nhất mỗi gói.
+      const signature = [fill_level, lid_status, warning, sensor_ok, source].join('|');
+      if (signature !== bin.stored_signature || now - (bin.stored_at ?? 0) >= storeEveryMs) {
+        await sql.run('INSERT INTO telemetry (bin_id, at_ms, session_key_hash, seq, fill_level, distance_cm, lid_status, warning, sensor_ok, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [id, now, session.hash, seq, fill_level, distance_cm, lid_status, Number(warning), Number(sensor_ok), source]);
+        Object.assign(bin, { stored_signature: signature, stored_at: now });
+      }
       if (warning && !bin.warning) await event(id, 'full', now, { fill_level });
       if (!warning && bin.warning) await event(id, 'cleared', now, { fill_level });
       if (!sensor_ok && bin.sensor_ok !== false) await event(id, 'sensor_error', now);
-      Object.assign(bin, { at_ms: now, fill_level, distance_cm, lid_status, warning, sensor_ok, source });
+      Object.assign(bin, { at_ms: now, fill_level, distance_cm, lid_status, warning, sensor_ok, source, hand_detected: data.hand_detected === true });
       bins.set(id, bin);
     } else if (kind === 'response') {
       const req = pending.get(data.req_id);
@@ -207,6 +220,13 @@ export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptio
           (b.fill_level ?? -1) - (a.fill_level ?? -1) || a.bin_id.localeCompare(b.bin_id));
         return reply(res, 200, { mqtt: subscribed, storage: mysqlUrl ? 'MySQL' : 'SQLite', park: parkName, bins: states, collection });
       }
+      // Sự kiện gần đây của MỌI thùng (bảng "Cảnh báo gần đây" trên Dashboard quản lý nhiều thùng)
+      if (req.method === 'GET' && pathname === '/api/events') {
+        const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit')) || 30));
+        const rows = await sql.all(`SELECT bin_id, at_ms, kind FROM events WHERE kind <> 'auth_pass' ORDER BY at_ms DESC LIMIT ${limit}`);
+        return reply(res, 200, rows.filter((row) => credentials.has(row.bin_id))
+          .map((row) => ({ ...row, at_ms: Number(row.at_ms), station: locations.get(row.bin_id) ?? null })));
+      }
       if (req.method === 'GET' && pathname === '/api/devices') {
         const ids = await sql.all('SELECT DISTINCT bin_id FROM telemetry ORDER BY bin_id');
         const known = new Set([...ids.map((row) => row.bin_id), ...bins.keys()]);
@@ -240,19 +260,25 @@ export async function startServer({ mqttUrl = 'mqtt://127.0.0.1:1883', mqttOptio
         }
         let input;
         try { input = JSON.parse(body); } catch { return reply(res, 400, { error: 'JSON không hợp lệ' }); }
-        const { bin_id: id, cmd } = input ?? {};
-        if (typeof id !== 'string' || !BIN.test(id) || !COMMANDS.includes(cmd)) return reply(res, 400, { error: 'Mã thùng hoặc lệnh không hợp lệ' });
+        const { bin_id: id, cmd, value } = input ?? {};
+        const simulated = Object.hasOwn(SIM_COMMANDS, cmd);
+        if (typeof id !== 'string' || !BIN.test(id) || !(COMMANDS.includes(cmd) || (simulated && SIM_COMMANDS[cmd](value)))) {
+          return reply(res, 400, { error: 'Mã thùng hoặc lệnh không hợp lệ' });
+        }
         return await enqueue(async () => {
           const session = sessions.get(id);
           const now = Date.now();
           const bin = bins.get(id);
+          if (simulated && !['wokwi', 'sim3d'].includes(bin?.source)) {
+            return reply(res, 400, { error: 'Lệnh giả lập cảm biến chỉ dùng cho thùng Wokwi hoặc thùng mô phỏng' });
+          }
           if (!subscribed || !client.connected || !bin?.online || now - bin.last_seen > staleMs || !session || session.expires <= now) {
             return reply(res, 409, { error: 'Thiết bị chưa xác thực hoặc đang offline' });
           }
           const reqId = randomUUID();
           await sql.run('INSERT INTO commands (req_id, bin_id, cmd, at_ms, status) VALUES (?, ?, ?, ?, ?)', [reqId, id, cmd, now, 'pending']);
           pending.set(reqId, { id, cmd, deadline: now + commandTimeoutMs });
-          client.publish(topic(id, 'cmd'), JSON.stringify({ cmd, req_id: reqId, key: session.key }), { qos: 1, retain: false }, (error) => {
+          client.publish(topic(id, 'cmd'), JSON.stringify(simulated && value !== undefined ? { cmd, req_id: reqId, key: session.key, value } : { cmd, req_id: reqId, key: session.key }), { qos: 1, retain: false }, (error) => {
             if (error) void enqueue(() => pending.has(reqId) && finishCommand(reqId, 'timeout', 'Không gửi được tới broker', Date.now()));
           });
           return reply(res, 202, { req_id: reqId });

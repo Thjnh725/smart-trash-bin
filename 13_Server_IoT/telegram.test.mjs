@@ -21,7 +21,8 @@ test('Telegram: nội dung tiếng Việt, chỉ gửi sự kiện cần thiết
     if (fail) return { ok: false, status: 401, json: async () => ({ description: 'Unauthorized' }) };
     return { ok: true, status: 200, json: async () => ({ ok: true }) };
   };
-  const notify = createTelegramNotifier({ token: TOKEN, chatId: '42', cooldownMs: 60_000, fetchFn, log: (m) => logs.push(m) });
+  const infos = [];
+  const notify = createTelegramNotifier({ token: TOKEN, chatId: '42', cooldownMs: 60_000, fetchFn, log: (m) => logs.push(m), info: (m) => infos.push(m) });
   const at = Date.UTC(2026, 11, 4, 1, 0, 0);
 
   assert.equal(await notify({ binId: 'BIN_WOKWI_001', kind: 'full', at, station, fill_level: 95 }), true);
@@ -36,6 +37,8 @@ test('Telegram: nội dung tiếng Việt, chỉ gửi sự kiện cần thiết
   assert.equal(await notify({ binId: 'BIN_WOKWI_001', kind: 'offline', at: at + 10_000, station: null }), true);
   assert.equal(await notify({ binId: 'BIN_WOKWI_001', kind: 'full', at: at + 61_000, station }), true); // hết thời gian chờ
   assert.equal(calls.length, 3);
+  assert.deepEqual(infos.filter((m) => m.startsWith('[Telegram] đã gửi')), ['[Telegram] đã gửi: full - BIN_WOKWI_001', '[Telegram] đã gửi: offline - BIN_WOKWI_001', '[Telegram] đã gửi: full - BIN_WOKWI_001']);
+  assert.ok(infos.some((m) => m.includes('bỏ qua full - BIN_WOKWI_001: đã gửi cách đây 10 s')));
 
   fail = true;
   assert.equal(await notify({ binId: 'BIN_SIM_002', kind: 'sensor_error', at }), false);

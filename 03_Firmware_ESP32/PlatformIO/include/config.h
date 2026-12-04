@@ -63,7 +63,7 @@
 #endif
 
 // ---------------- Chân GPIO ----------------------------------------------
-#define HAND_TRIG_PIN   5     // HC-SR04 #1 (mặt trước thùng) - phát hiện tay
+#define HAND_TRIG_PIN   5     // HC-SR04 #1 (trên đỉnh, mép trước, hướng lên) - phát hiện tay vẫy phía trên
 #define HAND_ECHO_PIN   18    //   mạch thật: qua cầu chia áp 1k/2k
 #define LEVEL_TRIG_PIN  19    // HC-SR04 #2 (dưới nắp, chiếu xuống) - đo mức rác
 #define LEVEL_ECHO_PIN  21    //   mạch thật: qua cầu chia áp 1k/2k
@@ -94,7 +94,8 @@
 #define WARN_OFF_PERCENT    80      // < 80 %: tắt cảnh báo (trễ 10 %)
 
 // ---------------- Gửi dữ liệu --------------------------------------------
-#define TELEMETRY_MS        10000   // heartbeat: gửi định kỳ 10 s
+#define TELEMETRY_MS        60000   // gửi định kỳ 60 s khi không có gì đổi (đổi trạng thái/mức đầy thì gửi ngay);
+                                    // độ sống của thiết bị đã có keep_alive 10 s -> giảm lưu lượng EMQX và database
 #define MIN_PUBLISH_GAP_MS  1000    // gửi do thay đổi: tối đa 1 lần/giây
 #define FILL_REPORT_STEP    5       // % đầy đổi >= 5 điểm -> gửi ngay
 #define MQTT_RETRY_MS       5000    // thử nối lại MQTT mỗi 5 s

@@ -79,6 +79,23 @@ char tTelemetry[64], tAvail[64], tCmd[64], tResp[64];
 char tAuthRequest[64], tAuthResult[64], tHeartbeat[64];
 char authReq[24] = {}, sessionKey[49] = {};
 char lastCommandId[40] = {};
+
+#if RUN_ON_WOKWI
+// ---------------- Giả lập cảm biến từ xa (CHỈ bản Wokwi / demo) ----------------
+// Trang 3D / Dashboard gửi lệnh sim_hand, sim_fill, sim_fault, sim_clear để "đưa tay" và "đổi mức rác"
+// thay cho kéo thanh trượt HC-SR04 trên Wokwi. Giá trị giả lập đi qua ĐÚNG logic thật (xác nhận 2 mẫu,
+// lọc trung vị, chờ nắp đóng 1 s, trễ cảnh báo 90/80). Có hết hạn; telemetry kèm "sim_override": true.
+// Bản ESP32 thật (RUN_ON_WOKWI = 0) không biên dịch phần này -> không nhận các lệnh sim_*.
+#define SIM_HAND_MAX_MS   30000UL       // "đưa tay" tối đa 30 s rồi tự rút
+#define SIM_LEVEL_MAX_MS  600000UL      // mức rác giả lập giữ tối đa 10 phút rồi trả về cảm biến Wokwi
+bool simHand = false;
+unsigned long simHandUntil = 0;
+float simLevelCm = LEVEL_EMPTY_CM;
+bool simLevelFault = false;
+unsigned long simLevelUntil = 0;
+bool simHandActive(unsigned long now) { return simHandUntil != 0 && (long)(simHandUntil - now) > 0; }
+bool simLevelActive(unsigned long now) { return simLevelUntil != 0 && (long)(simLevelUntil - now) > 0; }
+#endif
 unsigned long lastAuth = 0, lastHeartbeat = 0;
 char clientId[40];
 
@@ -124,6 +141,12 @@ void publishTelemetry(const char* reason) {
   if (length < 1 || length >= sizeof(buf)) return;
   int added = snprintf(buf + length - 1, sizeof(buf) - length + 1, ",\"key\":\"%s\"}", sessionKey);
   if (added < 0 || length - 1 + added >= sizeof(buf)) return;
+#if RUN_ON_WOKWI
+  if (simHandActive(millis()) || simLevelActive(millis())) {   // đánh dấu số đo đang được giả lập từ xa
+    int extra = snprintf(buf + length - 2 + added, sizeof(buf) - (length - 2 + added), ",\"sim_override\":true}");
+    if (extra < 0 || length - 2 + added + extra >= (int)sizeof(buf)) return;
+  }
+#endif
   bool ok = mqtt.publish(tTelemetry, buf, false);    // có mã phiên nên không retained
   lastPublish = millis();
   publishPending = !ok;
@@ -214,6 +237,37 @@ void onMqttMessage(char* topic, byte* payload, unsigned int len) {
     } else {
       publishResponse(cmd, reqId, false, "co tay truoc cam bien - khong dong");
     }
+#if RUN_ON_WOKWI
+  } else if (strcmp(cmd, "sim_hand") == 0) {
+    simHand = doc["value"] | false;
+    simHandUntil = simHand ? now + SIM_HAND_MAX_MS : 0;
+    Serial.printf("-> SIM HAND %s (tu xa)\n", simHand ? "ON" : "OFF");
+    publishResponse(cmd, reqId, true, simHand ? "gia lap: co tay" : "gia lap: rut tay");
+  } else if (strcmp(cmd, "sim_fill") == 0) {
+    int pct = doc["value"] | -1;
+    if (pct < 0 || pct > 100) {
+      publishResponse(cmd, reqId, false, "value phai 0-100");
+    } else {
+      simLevelFault = false;
+      simLevelCm = LEVEL_EMPTY_CM - pct * (LEVEL_EMPTY_CM - LEVEL_FULL_CM) / 100.0f;
+      simLevelUntil = now + SIM_LEVEL_MAX_MS;
+      levelFilter.reset();
+      Serial.printf("-> SIM FILL %d%% (%.1f cm, tu xa)\n", pct, simLevelCm);
+      publishResponse(cmd, reqId, true, "gia lap muc rac");
+    }
+  } else if (strcmp(cmd, "sim_fault") == 0) {
+    simLevelFault = true;
+    simLevelUntil = now + SIM_LEVEL_MAX_MS;
+    Serial.println("-> SIM LEVEL SENSOR FAULT (tu xa)");
+    publishResponse(cmd, reqId, true, "gia lap loi cam bien");
+  } else if (strcmp(cmd, "sim_clear") == 0) {
+    simHandUntil = 0;
+    simLevelUntil = 0;
+    simLevelFault = false;
+    levelFilter.reset();
+    Serial.println("-> SIM CLEAR: dung lai cam bien Wokwi");
+    publishResponse(cmd, reqId, true, "dung cam bien Wokwi");
+#endif
   } else {
     publishResponse(cmd, reqId, false, "lenh khong ho tro");
   }
@@ -317,6 +371,9 @@ void applyLidEvent(sb::LidEvent ev, const char* why) {
 // (1) Tay -> nắp
 void handleHandAndLid(unsigned long now) {
   float cm = readUltrasonicCm(HAND_TRIG_PIN, HAND_ECHO_PIN);
+#if RUN_ON_WOKWI
+  if (simHandActive(now)) cm = simHand ? 10.0f : 150.0f;   // giả lập từ xa thay cho thanh trượt
+#endif
   bool present = hand.update(cm);
   sb::LidEvent ev = lid.update(present, now);
   applyLidEvent(ev, ev == sb::LID_OPENED ? "HAND DETECTED" : "NO HAND 3 s");
@@ -328,6 +385,9 @@ void handleLevel(unsigned long now) {
   if (!lid.closedAndSettled(now, LEVEL_SETTLE_MS)) return;
 
   float cm = readUltrasonicCm(LEVEL_TRIG_PIN, LEVEL_ECHO_PIN);
+#if RUN_ON_WOKWI
+  if (simLevelActive(now)) cm = simLevelFault ? -1.0f : simLevelCm;   // giả lập từ xa thay cho thanh trượt
+#endif
   bool valid = sb::isValidDistance(cm);
   if (levelHealth.update(valid)) {
     Serial.printf("-> LEVEL SENSOR %s\n", levelHealth.ok ? "OK" : "ERROR (5 lan doc loi)");

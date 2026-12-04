@@ -240,7 +240,8 @@ export class SmartBinModel {
     this.bodyGroup.add(rightWindow);
     this.cutawayRemovableMeshes.push(rightWindow);
 
-    // Mặt trước: dải trên cùng chứa cụm LED/Buzzer, dải ngang gắn HC-SR04 tay, phần dưới là cửa sổ mặt cắt
+    // Mặt trước: dải trên cùng chứa cụm LED/Buzzer, một thanh giằng ngang, phần dưới là cửa sổ mặt cắt
+    const frontBeamY = H * 0.72; // thanh giằng (trước đây gắn cảm biến tay, nay cảm biến ở trên đỉnh)
     const topBandHeight = 6.8;
     const frontTopBand = new THREE.Mesh(new THREE.BoxGeometry(W - 2 * t, topBandHeight, t), shellMat);
     frontTopBand.position.set(0, H - topBandHeight / 2, D / 2 - t / 2);
@@ -248,7 +249,7 @@ export class SmartBinModel {
     this.bodyGroup.add(frontTopBand);
 
     const sensorMountBeam = new THREE.Mesh(new THREE.BoxGeometry(W - 2 * t, 3.6, t), frameMat);
-    sensorMountBeam.position.set(0, c.handSensorHeightCm, D / 2 - t / 2);
+    sensorMountBeam.position.set(0, frontBeamY, D / 2 - t / 2);
     this.bodyGroup.add(sensorMountBeam);
 
     const frontBottomLip = new THREE.Mesh(new THREE.BoxGeometry(W - 2 * t, 4, t), frameMat);
@@ -264,8 +265,8 @@ export class SmartBinModel {
     frontRightPillar.position.set(W / 2 - t - 1.1, 4 + t + frontWindowH / 2, D / 2 - t / 2);
     this.bodyGroup.add(frontRightPillar);
 
-    const upperSplitY = Math.min(H - topBandHeight, c.handSensorHeightCm + 1.8);
-    const lowerCutH = Math.max(4, c.handSensorHeightCm - 1.8 - (4 + t));
+    const upperSplitY = Math.min(H - topBandHeight, frontBeamY + 1.8);
+    const lowerCutH = Math.max(4, frontBeamY - 1.8 - (4 + t));
     const frontWindowLower = new THREE.Mesh(
       new THREE.BoxGeometry(Math.max(4, W - 2 * t - 4.4), lowerCutH, t),
       cutawayPanelMat
@@ -358,11 +359,22 @@ export class SmartBinModel {
     this.fallingBagGroup.visible = false;
     this.root.add(this.fallingBagGroup);
 
-    // 3. Cảm biến HC-SR04 #1 phát hiện tay gắn mặt trước thân thùng (+Z)
+    // 3. Cảm biến HC-SR04 #1 phát hiện tay: trên đỉnh thùng, vành cố định nhô ra trước mép nắp, hướng lên (+Y)
+    //    (giống thùng rác cảm ứng thương mại; nắp lật về phía sau nên không che chùm sóng)
+    const handPos = this._handSensorPosition(W, D, H, c);
+    const handNose = new THREE.Mesh(
+      new THREE.BoxGeometry(7.2, 1.4, c.handSensorFrontOffsetCm + 1.6),
+      frameMat
+    );
+    handNose.position.set(0, H - 0.7 + c.handSensorMountHeightCm - 0.25, D / 2 + (c.handSensorFrontOffsetCm + 1.6) / 2 - 0.2);
+    handNose.castShadow = true;
+    this.bodyGroup.add(handNose);
+
     this.handSensorMountGroup = new THREE.Group();
-    this.handSensorMountGroup.position.set(0, c.handSensorHeightCm, D / 2 + 0.22);
+    this.handSensorMountGroup.position.set(handPos.x, handPos.y, handPos.z);
+    this.handSensorMountGroup.rotation.x = -Math.PI / 2; // trục +Z cục bộ (mắt cảm biến) quay thành +Y: hướng lên
     this.root.add(this.handSensorMountGroup);
-    this._registerExplodable(this.handSensorMountGroup, [0, 0, 12]);
+    this._registerExplodable(this.handSensorMountGroup, [0, 12, 8]);
 
     const handBracket = new THREE.Mesh(
       new THREE.BoxGeometry(5.4, 2.8, 0.45),
@@ -374,10 +386,10 @@ export class SmartBinModel {
     this.handSensorGroup.position.set(0, 0, 0.35);
     this.handSensorMountGroup.add(this.handSensorGroup);
 
-    // Nón sóng siêu âm hướng thẳng ra phía trước (+Z)
+    // Nón sóng siêu âm hướng thẳng lên (+Y của thế giới)
     this.handWaveCone = this._createWaveCone(0x38bdf8, 16, 5.5);
     this.handWaveCone.position.set(0, 0, 1.6);
-    this.handWaveCone.rotation.x = Math.PI / 2;
+    this.handWaveCone.rotation.x = -Math.PI / 2; // nhóm đã xoay -90° quanh X nên nón cần xoay ngược chiều để chĩa lên
     this.handSensorMountGroup.add(this.handWaveCone);
 
     this._attachComponentLabel(
@@ -385,7 +397,7 @@ export class SmartBinModel {
       [0, 0, 1.1],
       [-14, -4, 9],
       'HC-SR04 Phát hiện tay',
-      'GPIO 5/18 | Mặt trước ≤20cm'
+      'GPIO 5/18 | Trên đỉnh, hướng lên ≤20cm'
     );
 
     // 4. Nắp thùng nguyên tấm có độ dày và bản lề phía sau (xoay 0°–90° quanh trục X tại y=H, z=-D/2)
@@ -524,11 +536,11 @@ export class SmartBinModel {
       'GPIO 13 (PWM)'
     );
 
-    // 7. Bàn tay người dùng tiến vào phía trước HC-SR04 tay (+Z)
+    // 7. Bàn tay người dùng đưa tới PHÍA TRÊN HC-SR04 tay (lòng bàn tay úp xuống, cánh tay từ phía trước)
     this.handActorGroup = this._createHandActor();
-    this.handActorGroup.rotation.x = Math.PI / 2;
-    this.handActorGroup.rotation.z = Math.PI;
-    this.handActorGroup.position.set(0, c.handSensorHeightCm, D / 2 + c.handIdleDistanceCm);
+    this.handActorGroup.rotation.x = -Math.PI / 2;
+    const handIdle = this._handIdlePosition(handPos, c);
+    this.handActorGroup.position.set(handIdle.x, handIdle.y, handIdle.z);
     this.root.add(this.handActorGroup);
 
     // 8. Thanh 8 LED + LED cảnh báo + Buzzer gắn dải trên mặt trước
@@ -755,6 +767,17 @@ export class SmartBinModel {
     return cone;
   }
 
+  // Tâm mặt HC-SR04 phát hiện tay (trên đỉnh, nhô trước mép nắp, hướng lên)
+  _handSensorPosition(W, D, H, c) {
+    return { x: 0, y: H + c.handSensorMountHeightCm, z: D / 2 + c.handSensorFrontOffsetCm };
+  }
+
+  // Vị trí bàn tay khi không có người: cao phía trên và lùi ra trước thùng
+  _handIdlePosition(handPos, c) {
+    const away = Math.min(c.handIdleDistanceCm, 45);
+    return { x: 0, y: handPos.y + away * 0.6, z: handPos.z + away * 0.6 };
+  }
+
   _createHandActor() {
     const g = new THREE.Group();
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.6 });
@@ -798,7 +821,8 @@ export class SmartBinModel {
     const psuZ = trayZ + 3.8;
 
     const frontDispY = H - 3.4;
-    const handY = c.handSensorHeightCm;
+    const handPos = this._handSensorPosition(W, D, H, c);
+    const handY = H - 1.6; // dây cảm biến tay đi dọc hông phải lên sát mép trên rồi ra cụm cảm biến trên đỉnh
     const servoX = W / 2 + 1.85;
     const servoY = H - 5.2;
     const servoZ = -D / 2 + 2.5;
@@ -845,7 +869,7 @@ export class SmartBinModel {
           [wallX + 0.2, psuY + 2.9, psuZ + 0.5],
           [wallX + 0.2, handY + 0.45, psuZ + 0.5],
           [wallX + 0.2, handY + 0.45, frontZ + 0.12],
-          [2.1, handY + 0.45, frontZ + 0.12],
+          [2.1, handPos.y - 0.6, handPos.z - 0.4],
         ],
         0xef4444
       )
@@ -868,7 +892,7 @@ export class SmartBinModel {
           [wallX + 0.05, psuY + 2.9, psuZ + 1.1],
           [wallX + 0.05, handY - 0.45, psuZ + 1.1],
           [wallX + 0.05, handY - 0.45, frontZ + 0.08],
-          [2.1, handY - 0.45, frontZ + 0.08],
+          [2.1, handPos.y - 0.6, handPos.z + 0.4],
         ],
         0x1e293b
       )
@@ -903,7 +927,7 @@ export class SmartBinModel {
       )
     );
 
-    // 5. Xanh dương (HC-SR04 phát hiện tay GPIO 5/18): đi dọc hông phải ra cụm cảm biến mặt trước
+    // 5. Xanh dương (HC-SR04 phát hiện tay GPIO 5/18): đi dọc hông phải lên mép trên, ra cụm cảm biến trên đỉnh
     this.wiresGroup.add(
       createWire(
         [
@@ -911,7 +935,7 @@ export class SmartBinModel {
           [wallX + 0.34, espY + 0.2, espZ + 1.5],
           [wallX + 0.34, handY, espZ + 1.5],
           [wallX + 0.34, handY, frontZ + 0.2],
-          [1.8, handY, frontZ + 0.2],
+          [1.8, handPos.y - 0.6, handPos.z],
         ],
         0x38bdf8
       )
@@ -969,11 +993,12 @@ export class SmartBinModel {
     addDim([-W / 2, 0.3, D / 2 + 4.0], [W / 2, 0.3, D / 2 + 4.0], [0, 0.3, D / 2 + 5.6], `Rộng: ${W} cm`);
     addDim([-W / 2 - 4.0, 0.3, -D / 2], [-W / 2 - 4.0, 0.3, D / 2], [-W / 2 - 7.5, 0.3, 0], `Sâu: ${D} cm`);
     addDim([-W / 2 - 4.0, 0, D / 2], [-W / 2 - 4.0, H, D / 2], [-W / 2 - 8.2, H / 2, D / 2], `Cao: ${H} cm`);
+    const hp = this._handSensorPosition(W, D, H, c);
     addDim(
-      [0, c.handSensorHeightCm, D / 2 + 1.6],
-      [0, c.handSensorHeightCm, D / 2 + 1.6 + c.handTriggerCm],
-      [6.5, c.handSensorHeightCm - 3.5, D / 2 + 1.6 + c.handTriggerCm * 0.55],
-      `Vùng tay ≤ ${c.handTriggerCm} cm`
+      [0, hp.y + 1.6, hp.z],
+      [0, hp.y + 1.6 + c.handTriggerCm, hp.z],
+      [6.5, hp.y + 1.6 + c.handTriggerCm * 0.55, hp.z],
+      `Vùng tay ≤ ${c.handTriggerCm} cm (phía trên)`
     );
   }
 
@@ -1080,12 +1105,13 @@ export class SmartBinModel {
       }
     }
 
-    // 5. Bàn tay tiến vào phía trước HC-SR04 mặt trước (+Z) rồi rút ra khi rời tay
-    const sensorFrontZ = this.config.depthCm / 2 + 1.8;
-    const targetHandZ = snapshot.handPresent
-      ? sensorFrontZ + snapshot.handDistanceCm
-      : this.config.depthCm / 2 + this.config.handIdleDistanceCm;
-    const targetHandY = this.config.handSensorHeightCm;
+    // 5. Bàn tay hạ xuống phía trên HC-SR04 trên đỉnh (cách handDistanceCm) rồi rút lên/ra trước khi rời tay
+    const c5 = this.config;
+    const hp5 = this._handSensorPosition(c5.widthCm, c5.depthCm, c5.heightCm, c5);
+    const idle5 = this._handIdlePosition(hp5, c5);
+    const palmHalf = 0.8; // nửa độ dày lòng bàn tay
+    const targetHandZ = snapshot.handPresent ? hp5.z : idle5.z;
+    const targetHandY = snapshot.handPresent ? hp5.y + 1.2 + snapshot.handDistanceCm + palmHalf : idle5.y;
 
     const moveLerp = Math.min(1, dtSec * 5.0);
     this.handActorGroup.position.y += (targetHandY - this.handActorGroup.position.y) * moveLerp;

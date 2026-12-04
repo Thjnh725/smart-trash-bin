@@ -83,7 +83,7 @@ npm run preview
 
 | Linh kiện 3D trong mô hình | Giao tiếp | Chân ESP32 / 74HC595 | Màu dây trong 3D |
 |---|---|---|---|
-| **HC-SR04 #1 Phát hiện tay** (mặt trước thân thùng) | Ultrasonic | `TRIG: GPIO 5` \| `ECHO: GPIO 18` (mạch thật qua chia áp 1kΩ/2kΩ) | Xanh dương |
+| **HC-SR04 #1 Phát hiện tay** (trên đỉnh, mép trước, hướng lên) | Ultrasonic | `TRIG: GPIO 5` \| `ECHO: GPIO 18` (mạch thật qua chia áp 1kΩ/2kΩ) | Xanh dương |
 | **HC-SR04 #2 Đo mức rác** (mặt dưới nắp lật) | Ultrasonic | `TRIG: GPIO 19` \| `ECHO: GPIO 21` (mạch thật qua chia áp 1kΩ/2kΩ) | Xanh lá |
 | **Servo SG90** (giá đỡ cạnh bản lề sau-phải) | PWM 50 Hz | `PWM: GPIO 13` \| `VCC: 5V riêng` \| `GND chung` | Vàng (PWM) |
 | **IC 74HC595N** (bảng mạch hông phải) | Shift Register | `DS: GPIO 23` \| `SHCP: GPIO 22` \| `STCP: GPIO 25` \| `OE: GND` \| `MR: 3V3` | Tím |
@@ -123,7 +123,7 @@ flowchart LR
 
 1. **Tài liệu `esp32-74hc595-mqtt.html`**: chưa có trong thư mục dự án cục bộ (theo `readme.md` gốc chỉ mới thấy tên trên OneDrive ở trạng thái Loading). Việc gộp các chân `74HC595` (`23/22/25`) từ `12_Demo_Wokwi_74HC595` với firmware MQTT (`03_Firmware_ESP32`) là giả định hợp nhất khi chưa đối chiếu được tệp gốc của giảng viên.
 2. **Kích thước thùng mặc định (giả định cơ khí)**: `26 × 26 × 45 cm` (thành dày `0.45 cm`, nắp dày `1.6 cm`, gờ nắp `0.6 cm`), đặt tương thích với hiệu chuẩn thuật toán trong `config.h` (`LEVEL_EMPTY_CM = 40 cm`, `LEVEL_FULL_CM = 5 cm`).
-3. **Vị trí HC-SR04 #1 (phát hiện tay)**: gắn mặt trước thân thùng tại độ cao mặc định `33 cm` (chỉnh được trong cấu hình), hướng thẳng `+Z` theo chú thích `HAND_TRIG_PIN` trong `config.h` để không bị che khuất hoặc xoay theo nắp khi mở `0°–90°`.
+3. **Vị trí HC-SR04 #1 (phát hiện tay)**: gắn **trên đỉnh thùng**, trên vành cố định nhô ra trước mép nắp khoảng `2.6 cm`, mắt cảm biến **hướng thẳng lên** (`+Y`), giống thùng rác cảm ứng thương mại: người dùng vẫy tay phía trên mép trước thùng, cách `≤ 20 cm`. Không gắn lên tấm nắp (nắp lật sẽ kéo cảm biến quay theo) và không gắn sau bản lề (nắp mở `90°` đứng sát chùm sóng, dội sóng làm cảm biến tưởng còn tay). Nắp lật về phía sau nên chùm sóng phía trước luôn thông. Vị trí là giả định cơ khí, chỉnh được trong tab Cấu hình.
 4. **Vị trí HC-SR04 #2 (đo mức rác)**: gắn mặt dưới nắp lật, hướng `-Y` chiếu thẳng xuống khoang chứa khi nắp đóng ổn định `≥ 1 giây`.
 5. **Cơ cấu truyền động Servo SG90**: đặt tại giá đỡ sau-phải gần trục bản lề `(y = H, z = -D/2)`, truyền động qua tay đòn và thanh đẩy minh họa; không phải bản vẽ chế tạo CAD.
 
@@ -137,7 +137,7 @@ flowchart LR
    - Bật **Trong suốt** và **Mặt cắt** để nhìn khoang rác và cảm biến dưới nắp; bật **Tách linh kiện (Exploded View)** để chỉ rõ ESP32, 74HC595N, nguồn 5V, Servo SG90, 2×HC-SR04, nhãn GPIO và chú giải dây dẫn phân màu.
 2. **Phút 0:50 – 1:50 | Nguyên lý cảm biến tay & khóa an toàn**
    - Tắt **Tách linh kiện**, chuyển về **Mặc định**.
-   - Bấm **Đưa tay tới**: bàn tay 3D tiến vào `14 cm` trước HC-SR04 mặt trước (`≤ 20 cm`); qua 2 mẫu liên tiếp (`400 ms`), nắp mở lên `90°` đồng bộ với Servo SG90.
+   - Bấm **Đưa tay tới**: bàn tay 3D hạ xuống cách HC-SR04 trên đỉnh `14 cm` (`≤ 20 cm`); qua 2 mẫu liên tiếp (`400 ms`), nắp mở lên `90°` đồng bộ với Servo SG90.
    - Bấm **Đóng nắp** khi tay vẫn đang trước cảm biến → hệ thống **từ chối đóng nắp** để đảm bảo an toàn và ghi nhật ký.
    - Bấm **Rời tay** → sau `3 giây` không có người, nắp tự động đóng về `0°`.
 3. **Phút 1:50 – 3:10 | Chu kỳ đo mức rác, lọc trung vị, thanh 8 LED & Hysteresis**
